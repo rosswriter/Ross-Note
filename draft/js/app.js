@@ -1,15 +1,16 @@
 // Ross Note for the tablet: the RossNotes folder (kept in step with the laptop
 // by a sync app such as Drivesync), read and written in place.
-import * as md from "./md.js?v=1.9.22-d1.17.0";
-import * as ed from "./editor.js?v=1.9.22-d1.17.0";
-import { Store, PICTURES } from "./store.js?v=1.9.22-d1.17.0";
-import * as spell from "./spell.js?v=1.9.22-d1.17.0";
-import { ProjectStore, DocxStore, MdFileStore, RtfStore, findProjectFiles, findProjects, FLAG_COLOURS, alsoScrivener } from "./project.js?v=1.9.22-d1.17.0";
+import * as md from "./md.js?v=1.9.22-d1.18.0";
+import * as ed from "./editor.js?v=1.9.22-d1.18.0";
+import { Store, PICTURES } from "./store.js?v=1.9.22-d1.18.0";
+import * as spell from "./spell.js?v=1.9.22-d1.18.0";
+import * as TY from "./typing.js?v=1.9.22-d1.18.0";
+import { ProjectStore, DocxStore, MdFileStore, RtfStore, findProjectFiles, findProjects, FLAG_COLOURS, alsoScrivener } from "./project.js?v=1.9.22-d1.18.0";
 
 if (ED.project) alsoScrivener();
 md.setTables(!!ED.project);       // RossDraft 1.8.0: tables shown and edited as Ross Writer's
 export const VERSION = "1.9.22";
-import { ED } from "./edition.js?v=1.9.22-d1.17.0";
+import { ED } from "./edition.js?v=1.9.22-d1.18.0";
 // The version shown: RossDraft has its own number (built on V9 VERSION).
 const SHOWN = ED.version ? ED.version + " · V9 " + VERSION : VERSION;
 export const EDITION = ED.short;   // V9 or RossDraft (js/edition.js); V9 was V7-full until 1.9.2
@@ -67,7 +68,10 @@ function loadSettings() {
     open: "", open2: "", expanded: [], split: "", ratio: 0.5, active: 0,
     // 1.9.0 (from 1.6.8): the new look
     toolbar: false, measure: "medium", font: "literata", focus: false, wordList: true, goal: 0, day: null, colours: {},
-    classic: false, ui: 100, ink: "normal", rwlook: !!ED.rwlook };
+    classic: false, ui: 100, ink: "normal", rwlook: !!ED.rwlook,
+    // 1.18.0: typing aids (as Ross Writer 8.15)
+    // (in RossDraft and RW-Draft; Ross Note as it was)
+    predict: !!ED.project, wrapSel: !!ED.project, closeBrackets: !!ED.project, wrapStraight: false, predictOwn: [], predictNever: [] };
   try { return Object.assign(d, JSON.parse(localStorage.getItem(ED.key) || "{}")); } catch (e) { return d; }
 }
 function saveSettings() { try { localStorage.setItem(ED.key, JSON.stringify(S.settings)); } catch (e) { /* private */ } }
@@ -700,7 +704,7 @@ function renderDraftHead() {
 // Its settings are the project's (the .rwproj's "compile", shared with Ross Writer); the book is saved into
 // the project's folder as "<title> (compiled).<ext>" (PDF: the print view's "Save as PDF").
 let CM = null;
-async function compileModule() { return CM || (CM = await import("./compile.js?v=1.9.22-d1.17.0")); }
+async function compileModule() { return CM || (CM = await import("./compile.js?v=1.9.22-d1.18.0")); }
 function projectTitle() { return draftOn() ? (S.store.data.title || String(S.store.fileName || "Book").replace(/\.rwproj$/i, "")) : ""; }
 const WORD_FONT = { literata: "Literata", classic: "Cambria", garamond: "EB Garamond", lora: "Lora", sourceserif: "Source Serif 4",
   inter: "Inter", courier: "Courier Prime" };
@@ -827,18 +831,18 @@ async function compileBook(kind, chosen, o) {
       for (const e of chosen) { const sc = S.store.scenes && S.store.scenes.get(e.raw.id); if (sc && sc.files && !sc.readOnly) { tpl = sc; break; } }
       if (!tpl) tpl = await S.store.findTemplate();
       if (tpl && tpl.files) {
-        const { patchDocx } = await import("./wordpatch.js?v=1.9.22-d1.17.0");
+        const { patchDocx } = await import("./wordpatch.js?v=1.9.22-d1.18.0");
         return patchDocx(tpl.files, tpl.lines, tpl.sigs, lines, bytes, notes, true);
       }
       return W.writeDocx(lines, bytes, title, "Cambria", { notes, footer: "page", titlePage: !!o.title_page });
     }, { after: 0 });
     if (o.comments && entries.some((e) => e.comments.length)) {
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.17.0");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.18.0");
       blob = await busy("Putting the comments in…", async () => exportComments(await blob.arrayBuffer(),
         entries.map((e) => ({ title: e.title, comments: e.comments }))), { after: 0 });
     }
   } else if (kind === "rtf") {
-    const R = await import("./rtf.js?v=1.9.22-d1.17.0");
+    const R = await import("./rtf.js?v=1.9.22-d1.18.0");
     ext = "rtf";
     const out = await busy("Making the RTF document…", () => {
       if (o.layout === "manuscript") return R.writeRtf(lines, { notes, title, pictureBytes: bytes, indent: 720, headingsPlain: true,
@@ -1653,7 +1657,7 @@ async function openProject(handle, file, made = null, fileHandle = null) {
   else if (/\.scrivx$/i.test(file)) {
     // RossDraft 1.3: a Scrivener project, opened and saved in place (scriv.js)
     if (!ED.project) { dialog("Open a Project", "Scrivener projects open in RossDraft."); return; }
-    const SV = await import("./scriv.js?v=1.9.22-d1.17.0");
+    const SV = await import("./scriv.js?v=1.9.22-d1.18.0");
     st = new SV.ScrivStore(handle, file);
     const locks = await st.findLocks();
     if (locks.length) {
@@ -1785,7 +1789,7 @@ async function openDocFile(fh, ask = false) {
   // RossDraft 1.5: an e-book, opened to read (epub.js)
   if (/\.epub$/i.test(fh.name)) {
     if (ask) { try { if (fh.requestPermission) await fh.requestPermission({ mode: "read" }); } catch (e) { /* read as it may */ } }
-    const EP = await import("./epub.js?v=1.9.22-d1.17.0");
+    const EP = await import("./epub.js?v=1.9.22-d1.18.0");
     const st = new EP.EpubStore(fh);
     const r = await openProject(null, fh.name, st, fh);
     if (S.store === st) await bookOpened(st, fh);      // (1.10.0) its highlights, comments, bookmarks, your place
@@ -1809,7 +1813,7 @@ async function openDocFile(fh, ask = false) {
 async function openRtfFile(fh, ro) {
   let got = null;
   try {
-    const R = await import("./rtf.js?v=1.9.22-d1.17.0");
+    const R = await import("./rtf.js?v=1.9.22-d1.18.0");
     got = R.readRtf(new Uint8Array(await (await fh.getFile()).arrayBuffer()));
   } catch (e) { got = null; }
   if (!got || !got.comments || !got.comments.length) return openMdFile(fh, ro, "rtf");
@@ -1850,7 +1854,7 @@ async function rtfToWord(got, base, dir) {
   let blob = await W.writeDocx(lines, async () => null, base, (got.look && got.look.font) || "Cambria", {});
   const first = lines.find((ln) => ln.runs.some((r) => (r.t || "").trim()));
   const title = first ? first.runs.map((r) => r.t || "").join("") : "";
-  const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.17.0");
+  const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.18.0");
   blob = await exportComments(await blob.arrayBuffer(), [{ title, comments: got.comments }]);
   const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   let h = null;
@@ -2682,6 +2686,7 @@ function titleNow(pg = page) {
 
 // ------------------------------------------------------------------ opening a note
 async function openNote(note, pane = A) {
+  if (TA) { ghostHide(); learnSoon(600); }
   if (!note) return;
   // (1.10.1) a book read as one page: its chapter there, not on its own
   if (bookOn() && S.settings.bookWhole && pane.joined && pane.joined.includes(note)) { bookScrollTo(note, 0, pane); markBookChapter(note); return; }
@@ -2762,7 +2767,7 @@ async function showPdfIn(pane) {
   pane.pdfbox.hidden = false;
   pane.page.hidden = true;
   try {
-    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.17.0"), { after: 400 });
+    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.18.0"), { after: 400 });
     const v = await R.showPdf(pane.pdfbox, f, { share: sharePdf });
     if (pane.note !== n) { v.destroy(); return; }
     pane.pdfv = v;
@@ -2786,7 +2791,7 @@ async function exportProject() {
   if (!draftOn()) { toast("Export Project is for a Ross Writer or Scrivener project: open one first."); return; }
   if (!window.showDirectoryPicker) { dialog("Export Project", "This browser can't make folders on this device."); return; }
   await flushSave();
-  const X = await import("./export.js?v=1.9.22-d1.17.0");
+  const X = await import("./export.js?v=1.9.22-d1.18.0");
   const scr = !!(S.store.isScriv || S.store.isEpub);
   const box = document.createElement("div");
   box.className = "choose";
@@ -2814,7 +2819,7 @@ async function exportProject() {
   return exportProjectTo(kind, where);
 }
 async function exportProjectTo(kind, where) {
-  const X = await import("./export.js?v=1.9.22-d1.17.0");
+  const X = await import("./export.js?v=1.9.22-d1.18.0");
   let got;
   try {
     got = await busy("Exporting…", (say) => queue(async () => {
@@ -3081,6 +3086,7 @@ function sizePicture(img) {
 function changed(pane = A) {
   if (!pane.note || pane.note.readOnly) return;
   pane.dirty = true;
+  if (TA && S.settings.predict && !TA.timer) learnSoon();
   if (pane.note.fnotes && !pane.joined) { ed.numberNotes(pane.page); fnotesSoon(pane); }
   clearTimeout(pane.timer);
   pane.timer = setTimeout(() => queue(() => saveNow(pane)), SAVE_AFTER_MS);
@@ -4110,6 +4116,248 @@ onPages("beforeinput", (e) => {
   }
 });
 
+// ------------------------------------------------------------------ 1.18.0: typing aids (as Ross Writer 8.15)
+// Select words and type " ' ( [ or {: they go round the words (one undo step; the words stay selected). ( [ and {
+// put in their closing bracket, the caret between; typing the closer steps over it; Backspace straight after takes
+// both away. Names and terms you use often: offered in grey after three letters (Tab, or a tap on it, takes it).
+// Not while Track Changes is recording (its own record of what's typed comes first).
+function typingMenuToggle(key, label) {
+  return { label, on: !!S.settings[key], fn: () => { S.settings[key] = !S.settings[key]; saveSettings(); if (key === "predict") { ghostHide(); learnSoon(0); } } };
+}
+function typingAidsMenu() {
+  return [typingMenuToggle("predict", "Predictive Typing for Names and Terms"),
+    { label: "Predictive Typing Words…", fn: predictWordsDialog },
+    "-",
+    typingMenuToggle("wrapSel", "Wrap the Selection in Quotes or Brackets"),
+    { label: "Straight Quotes When Wrapping", on: !!S.settings.wrapStraight, fn: () => { S.settings.wrapStraight = !S.settings.wrapStraight; saveSettings(); } },
+    typingMenuToggle("closeBrackets", "Close Brackets as You Type")];
+}
+var TA = { auto: null, vocab: null, timer: 0, ghost: null, rest: "", at: null, cache: null };
+function aidsOff() { return typeof trackingHere === "function" && trackingHere(); }
+function selIn(pg) {
+  const sel = window.getSelection();
+  return sel.rangeCount && pg.contains(sel.anchorNode) ? sel : null;
+}
+function charAfter(pg) {
+  const c = ed.caret(pg);
+  if (!c) return "";
+  const line = pg.children[c.b.line];
+  return line ? ed.lineText(line).slice(c.b.pos, c.b.pos + 1) : "";
+}
+function charBefore(pg) {
+  const c = ed.caret(pg);
+  if (!c) return "";
+  const line = pg.children[c.a.line];
+  return line && c.a.pos > 0 ? ed.lineText(line).slice(c.a.pos - 1, c.a.pos) : "";
+}
+onPages("beforeinput", (e) => {
+  if (e.defaultPrevented || aidsOff() || page.contentEditable === "false" || cellOfSel()) return;
+  const t = e.data;
+  const sel = selIn(page);
+  if (!sel) return;
+  if (e.inputType === "insertText" && t && t.length === 1) {
+    // quotes and brackets round the words selected
+    if (S.settings.wrapSel && !sel.isCollapsed && TY.PAIRS[t]) {
+      const c = ed.caret(page);
+      if (c && c.a.line === c.b.line) {
+        const r = sel.getRangeAt(0);
+        const text = r.toString();
+        if (text.trim() && !text.includes(md.OBJ)) {
+          e.preventDefault();
+          // (spaces at either end stay outside)
+          const lead = text.length - text.trimStart().length, trail = text.length - text.trimEnd().length;
+          const line = page.children[c.a.line];
+          const a = c.a.pos + lead, b = c.b.pos - trail;
+          ed.setCaret(page, { a: { line: c.a.line, pos: a }, b: { line: c.a.line, pos: b } });
+          const [op, cl] = (S.settings.wrapStraight && TY.STRAIGHT[t]) || TY.PAIRS[t];
+          const div = document.createElement("div");
+          div.appendChild(window.getSelection().getRangeAt(0).cloneContents());
+          document.execCommand("insertHTML", false, escapeHtml(op) + div.innerHTML + escapeHtml(cl));
+          ed.setCaret(page, { a: { line: c.a.line, pos: a + 1 }, b: { line: c.a.line, pos: b + 1 } });
+          TA.auto = null;
+          void line;
+          afterEdit();
+          return;
+        }
+      }
+    }
+    // a closing bracket put in as you type: stepped over
+    if (sel.isCollapsed && TY.CLOSERS[t] && TA.auto && TA.auto.page === page && TY.CLOSERS[t] === TA.auto.open) {
+      const c = ed.caret(page);
+      const line = c && page.children[c.a.line];
+      if (line && c.a.line === TA.auto.line && c.a.pos > TA.auto.at && ed.lineText(line)[TA.auto.at] === TA.auto.open
+          && charAfter(page) === t) {
+        e.preventDefault();
+        ed.setCaret(page, { a: { line: c.a.line, pos: c.a.pos + 1 }, b: { line: c.a.line, pos: c.a.pos + 1 } });
+        TA.auto = null;
+        return;
+      }
+    }
+    // ( [ { closed as you type (not straight before a word)
+    if (S.settings.closeBrackets && sel.isCollapsed && (t === "(" || t === "[" || t === "{")) {
+      const nx = charAfter(page);
+      if (!nx || /[\s)\]}.,;:!?”’"'\u00a0]/.test(nx)) {
+        e.preventDefault();
+        document.execCommand("insertText", false, t + TY.PAIRS[t][1]);
+        const c = ed.caret(page);
+        if (c) {
+          ed.setCaret(page, { a: { line: c.a.line, pos: c.a.pos - 1 }, b: { line: c.a.line, pos: c.a.pos - 1 } });
+          TA.auto = { page, line: c.a.line, at: c.a.pos - 2, open: t };     // (at: where the opening bracket is)
+        }
+        return;
+      }
+    }
+  } else if (e.inputType === "deleteContentBackward" && sel.isCollapsed && TA.auto && TA.auto.page === page) {
+    // Backspace straight after a bracket put in with its closer: both go
+    const c = ed.caret(page);
+    if (c && c.a.line === TA.auto.line && c.a.pos === TA.auto.at + 1 && charBefore(page) === TA.auto.open
+        && charAfter(page) === TY.PAIRS[TA.auto.open][1]) {
+      e.preventDefault();
+      ed.setCaret(page, { a: { line: c.a.line, pos: c.a.pos - 1 }, b: { line: c.a.line, pos: c.a.pos + 1 } });
+      document.execCommand("delete");
+      TA.auto = null;
+    }
+  }
+});
+
+// -- predictive typing
+function ghostEl() {
+  if (TA.ghost) return TA.ghost;
+  const g = document.createElement("span");
+  g.id = "ghost";
+  g.className = "ghost";
+  g.hidden = true;
+  g.title = "Tab, or tap here, to take it";
+  // a tap takes it (the page keeps the keyboard: no focus moves)
+  const take = (e) => { e.preventDefault(); e.stopPropagation(); ghostTake(); };
+  g.addEventListener("pointerdown", take);
+  g.addEventListener("mousedown", (e) => e.preventDefault());
+  document.body.appendChild(g);
+  TA.ghost = g;
+  return g;
+}
+function ghostHide() {
+  if (TA.ghost) TA.ghost.hidden = true;
+  TA.rest = "";
+  TA.at = null;
+}
+function ghostShow(rest) {
+  const sel = window.getSelection();
+  if (!sel.rangeCount) return;
+  const r = sel.getRangeAt(0).cloneRange();
+  r.collapse(false);
+  let rect = r.getBoundingClientRect();
+  if (!rect || (!rect.height && !rect.left)) {
+    const rs = r.getClientRects();
+    rect = rs.length ? rs[rs.length - 1] : null;
+  }
+  if (!rect || !rect.height) return;
+  let el = r.startContainer;
+  if (el.nodeType !== 1) el = el.parentNode;
+  const cs = getComputedStyle(el);
+  const g = ghostEl();
+  g.textContent = rest;
+  Object.assign(g.style, { fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight,
+    fontStyle: cs.fontStyle, letterSpacing: cs.letterSpacing, lineHeight: rect.height + "px",
+    left: rect.left + "px", top: rect.top + "px", height: rect.height + "px" });
+  g.hidden = false;
+  TA.rest = rest;
+  TA.at = ed.caret(page);
+}
+function ghostTake() {
+  const rest = TA.rest;
+  if (!rest) return false;
+  ghostHide();
+  page.focus();
+  document.execCommand("insertText", false, rest);
+  afterEdit();
+  return true;
+}
+function predictAfterInput(e) {
+  if (!S.settings.predict || aidsOff() || !TA.vocab || page.contentEditable === "false") { ghostHide(); return; }
+  if (!(e.inputType === "insertText" || e.inputType === "insertCompositionText") || !e.data || !/\p{L}$/u.test(e.data)) { ghostHide(); return; }
+  const sel = selIn(page);
+  if (!sel || !sel.isCollapsed) { ghostHide(); return; }
+  const c = ed.caret(page);
+  const line = c && page.children[c.a.line];
+  if (!line) { ghostHide(); return; }
+  const text = ed.lineText(line);
+  const prefix = TY.prefixOf(text.slice(0, c.a.pos), text.slice(c.a.pos));
+  const rest = prefix ? TA.vocab.suggest(prefix) : "";
+  if (rest) ghostShow(rest); else ghostHide();
+}
+onPages("input", predictAfterInput);
+// anything else and it goes: another key, a click, the caret moved, the page scrolled
+window.addEventListener("keydown", (e) => {
+  if (!TA.rest) return;
+  if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && P.some((p) => p.page === document.activeElement)) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    ghostTake();
+    return;
+  }
+  if (!["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(e.key) && !(e.key.length === 1 && /\p{L}/u.test(e.key))) ghostHide();
+}, true);
+document.addEventListener("selectionchange", () => {
+  if (!TA.rest) return;
+  const c = ed.caret(page);
+  if (!c || !TA.at || c.a.line !== TA.at.a.line || c.a.pos !== TA.at.a.pos || c.b.pos !== TA.at.b.pos) {
+    // (typing a letter moves the caret too: the input handler shows the next offer)
+    setTimeout(() => { const d = ed.caret(page); if (TA.rest && (!d || !TA.at || d.a.pos !== TA.at.a.pos || d.a.line !== TA.at.a.line)) ghostHide(); }, 0);
+  }
+});
+for (const p of P) {
+  p.scroller.addEventListener("scroll", () => ghostHide(), { passive: true });
+  p.page.addEventListener("blur", () => setTimeout(() => { if (!P.some((q) => q.page === document.activeElement)) ghostHide(); }, 0));
+}
+window.addEventListener("resize", () => ghostHide());
+
+// what the names are learned from: the page, and (in a project) every entry
+function plainOf(n) {
+  const t = n.text || "";
+  return md.finalLines(md.parse(t)).map((ln) => ln.runs.map((r) => (r.img ? "" : r.t)).join("")).join("\n").split(md.OBJ).join("");
+}
+function learnWords() {
+  if (!S.settings.predict) { TA.vocab = null; return; }
+  const texts = P.filter((p) => p.note).map((p) => pageWords(p.page));
+  if (S.store && S.store.isProject && !S.store.isDoc) {
+    if (!TA.cache || TA.cache.store !== S.store) TA.cache = { store: S.store, map: new Map() };
+    for (const n of S.store.all()) {
+      if (P.some((p) => p.note === n) || (n.raw && n.raw.pdf)) continue;
+      const t = n.text || "";
+      const had = TA.cache.map.get(n);
+      if (had && had[0] === t) { texts.push(had[1]); continue; }
+      const plain = plainOf(n);
+      TA.cache.map.set(n, [t, plain]);
+      texts.push(plain);
+    }
+  }
+  const code = typeof docLangTag === "function" ? spell.dictFor(docLangTag()) : "en-GB";
+  const ok = spell.ready(code) ? (w) => spell.ok(w, code) : null;
+  TA.vocab = new TY.Vocabulary().build(texts, ok, S.settings.predictOwn || [], S.settings.predictNever || []);
+}
+function learnSoon(ms = 4000) {
+  clearTimeout(TA.timer);
+  TA.timer = setTimeout(() => { TA.timer = 0; try { learnWords(); } catch (e) { TA.vocab = null; } }, ms);
+}
+async function predictWordsDialog() {
+  const box = document.createElement("div");
+  box.className = "cform";
+  box.innerHTML = `<p>Names and terms to offer, one to a line (names of two or three words too: Pynter Bender).
+    ${escapeHtml(ED.name)} also learns them from your writing: anything used twice.</p>
+    <textarea class="own" rows="7" style="width:100%"></textarea>
+    <p>Never offer these, one to a line:</p><textarea class="never" rows="4" style="width:100%"></textarea>`;
+  box.querySelector(".own").value = (S.settings.predictOwn || []).join("\n");
+  box.querySelector(".never").value = (S.settings.predictNever || []).join("\n");
+  const v = await ask("Predictive Typing Words", box, [["OK", "ok", true]]);
+  if (v !== "ok") return;
+  const clean = (t) => t.split("\n").map((x) => x.trim()).filter(Boolean);
+  S.settings.predictOwn = clean(box.querySelector(".own").value);
+  S.settings.predictNever = clean(box.querySelector(".never").value);
+  saveSettings();
+  learnSoon(0);
+}
+
 function splitAtCaret() {
   const sel = window.getSelection();
   if (!sel.rangeCount) return null;
@@ -4982,6 +5230,7 @@ function menuItemsAll(name) {
       ] },
       "-",
       { label: "Pop-up Draft", on: !PN.el.hidden, fn: togglePop, keys: "Ctrl+Alt+I" },
+      ...(ED.project ? [{ label: "Typing Aids", sub: typingAidsMenu() }] : []),
       ...(ED.project ? [] : [{ label: "Daily Word Target…", fn: setGoal }]),
     ];
     case "help": return [
@@ -5293,7 +5542,7 @@ function hideToast() { $("toast").hidden = true; }
 
 // ------------------------------------------------------------------ Word in; Word, PDF and Markdown out
 let wordio = null;
-async function wordModule() { return wordio || (wordio = await import("./wordio.js?v=1.9.22-d1.17.0")); }
+async function wordModule() { return wordio || (wordio = await import("./wordio.js?v=1.9.22-d1.18.0")); }
 
 $("file-docx").addEventListener("change", async (e) => {
   if (S.newProjectWord && e.target.files[0] && S.store && S.store.isProject) {
@@ -5441,7 +5690,7 @@ async function importNoble(dir = null) {
 }
 
 async function importNobleNow(dir, say) {
-  const NB = await import("./notebooks.js?v=1.9.22-d1.17.0");
+  const NB = await import("./notebooks.js?v=1.9.22-d1.18.0");
   let got;
   try { got = await NB.readNobleFolder(dir, (k) => say(`Reading “${dir.name}”: ${k} notes…`)); } catch (e) {
     dialog("Import a NobleNote Folder", "Couldn't read that folder: " + (e.message || e));
@@ -5513,7 +5762,7 @@ async function importNotebook(file) {
 
 async function importNotebookNow(file, say) {
   await flushSave();
-  const NB = await import("./notebooks.js?v=1.9.22-d1.17.0");
+  const NB = await import("./notebooks.js?v=1.9.22-d1.18.0");
   const W = await wordModule();
   say("Reading " + file.name + "…");
   await breathe();
@@ -5717,7 +5966,7 @@ async function newProject(opts = null) {
 }
 
 async function newScrivener(where, title, start, opts) {
-  const SV = await import("./scriv.js?v=1.9.22-d1.17.0");
+  const SV = await import("./scriv.js?v=1.9.22-d1.18.0");
   let made;
   try { made = await busy(`Making “${title}”…`, () => SV.makeScrivener(where, title), { after: 0 }); } catch (e) {
     dialog("New Scrivener Project", `Couldn't make the project in “${where.name}”.\n\n${(e && e.message) || e}`);
@@ -5754,7 +6003,7 @@ async function newScrivener(where, title, start, opts) {
 
 // RossDraft keeps a zip of a Scrivener project before its first save each visit (the last 10): one saved out
 async function scrivBackups() {
-  const SV = await import("./scriv.js?v=1.9.22-d1.17.0");
+  const SV = await import("./scriv.js?v=1.9.22-d1.18.0");
   const list = await SV.listBackups();
   if (!list.length) { dialog("Scrivener Backups", "None yet. Before RossDraft first saves into a Scrivener project each time you open it, it keeps a zip of the whole project here (the last 10)."); return; }
   const box = document.createElement("div");
@@ -5793,7 +6042,7 @@ async function importProject(dir = null, opts = null) {
   await flushSave();
   dir = dir || await chooseProjectFolder();
   if (!dir) return null;
-  const RW = await busy("Looking in “" + dir.name + "”…", () => import("./rwimport.js?v=1.9.22-d1.17.0"), { after: 0 });
+  const RW = await busy("Looking in “" + dir.name + "”…", () => import("./rwimport.js?v=1.9.22-d1.18.0"), { after: 0 });
   let names;
   try { names = await busy("Looking in “" + dir.name + "”…", () => RW.projectFiles(dir), { after: 0 }); } catch (e) {
     dialog("Import a Ross Writer Project", "Couldn't look in that folder: " + (e.message || e));
@@ -6108,7 +6357,7 @@ async function wordBlob(notes, pages, name, parts = null) {
 // old ones included. An RTF document that's open keeps its own font, size and page.
 async function rtfBlob(notes, pages, name, parts = null) {
   parts = parts || await joinedParts(notes, []);
-  const R = await import("./rtf.js?v=1.9.22-d1.17.0");
+  const R = await import("./rtf.js?v=1.9.22-d1.18.0");
   const { lines, notes: fnotes } = await exportLines(notes, pages, parts);
   const bytes = async (img) => {
     try { return new Uint8Array(await (await S.store.pictureFile(img.target)).arrayBuffer()); } catch (e) {
@@ -6200,7 +6449,7 @@ async function exportNotes(kind) {
     let blob = await busy("Making the Word document…", () => wordBlob(notes, pages, name, parts), { after: 0 });
     if (withComments) {
       // the comments into it, each on its words in its note's part (wordpatch.exportComments)
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.17.0");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.18.0");
       blob = await busy("Putting the comments in…", async () => exportComments(await blob.arrayBuffer(),
         notes.map((x) => ({ title: x.title(), comments: x.comments || [] }))), { after: 0 });
     }
@@ -8264,7 +8513,7 @@ async function saveAsBlob(st, n, name, ext) {
     }
     let blob = await wordBlob([n], false, name, parts);
     if (n.comments && n.comments.length) {
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.17.0");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.18.0");
       blob = await exportComments(await blob.arrayBuffer(), [{ title: n.title(), comments: n.comments }]);
     }
     return blob;
@@ -8830,7 +9079,7 @@ let casingMod = null;
 async function changeCase(mode) {
   const p = A, pg = p.page;
   if (!p.note || pg.contentEditable === "false") return;
-  const C = casingMod || (casingMod = await import("./casing.js?v=1.9.22-d1.17.0"));
+  const C = casingMod || (casingMod = await import("./casing.js?v=1.9.22-d1.18.0"));
   const sel = getSelection();
   if (!sel.rangeCount || !pg.contains(sel.anchorNode)) return;
   let r = sel.getRangeAt(0).cloneRange();
@@ -10751,7 +11000,7 @@ function applyRw() {
 
 // -- the menus, as Ross Writer's: Notes becomes Project; Insert ▸ Table its own menu; spelling, the thesaurus,
 // counting and targets, searching the web and the pop-up draft in Tools
-const RW_TOOLS = { review: ["Thesaurus…", "Language…"], view: ["Spelling", "Pop-up Draft"],
+const RW_TOOLS = { review: ["Thesaurus…", "Language…"], view: ["Spelling", "Pop-up Draft", "Typing Aids"],
   notes: ["Count Words (with the notes under it)…", "Targets and Status…", "Daily Word Target…"], edit: ["Search the Web"] };
 function tidySeps(out) { return out.filter((it, k) => it !== "-" || (k > 0 && out[k - 1] !== "-" && out.slice(k + 1).some((x) => x !== "-"))); }
 function takeOut(items, labels) {
@@ -10785,7 +11034,7 @@ function rwMenu(name) {
     const nt = takeOut(base("notes"), RW_TOOLS.notes).got, e = takeOut(base("edit"), RW_TOOLS.edit).got;
     const spelling = (v.find((it) => it.label === "Spelling") || { sub: [] }).sub;
     const thes = r.filter((it) => it.label === "Thesaurus…");
-    return tidySeps([...spelling, "-", ...thes, "-", ...nt, "-", ...e, "-", ...v.filter((it) => it.label === "Pop-up Draft"), "-",
+    return tidySeps([...spelling, "-", ...thes, "-", ...nt, "-", ...e, "-", ...v.filter((it) => it.label === "Pop-up Draft" || it.label === "Typing Aids"), "-",
       { label: "Find or Do Anything…", fn: commandPalette, keys: "Ctrl+K" }]);
   }
   return RW_TOOLS[name] ? takeOut(base(name), RW_TOOLS[name]).left : base(name);
@@ -11236,7 +11485,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-window.RN = { applyLook, rwOn, toggleRwLook, rwMenu, rwSync, rwStart, rememberPlace, recentList, openRecent, newBlankDoc, renderChanges, menuClearOf, TM, setMenuSee, showMenu, languageDialog, langTagAt, docLangTag, dictAt, thesaurus, measuredPage, previewPages, printPreview, closePreview, renderPreview, exportComments, commentEntries, PV, insertToc, updateToc, tocLines, pageBreaks, pageGeom, paintPageEnds, applyPageWidth, pageSetupDialog, toggleTrack, trackingHere, TRK, headerFooterDialog, mergeCells, splitCells, insertField, updateFields, fieldResult, stepChange, changeAtCaret, changesInPage, decideHere, decideIds, decideAll, changesDialog, toggleMarkup, setMarkup, nextMarkup, markupView, previewFinal, reviewItems, undoDecision, paintAuthors, specialCharDialog, convertQuotes, curlyFor, linkDialog, copyFormat, pasteFormat, get copiedFormat() { return copiedFormat; }, pastedLines, pasteMode, setPasteMode, pageStarts, browse, searchWeb, wordsToSearch, bookWhole, setDocDir: (d) => { docDir = d; }, bookMarksBlob, BK, bookHighlight, bookComment, bookCommentOp, bookBookmarkOp, exportBookMarks, paintBook, bookOn, setWordsLook, growFont, supSub, paraSpacing, pageBreak, startNewPage, fontWordsDialog, insertTableAt, tableRow, tableCol, tableDelete, tableEqual, tableLines, tableItems, cellOfSel, toggleTree, treeHidden, menuItems, menuItemsAll, toggleSpread, sizeSpread, saveAs, saveAsBlob, removeColours, changeCase, listLevel, restartNumbering, listItems, insertBookmark, goToBookmark, bookmarkName, renderOutline, toggleOutline, outlineMove, olStep, olLevelBy, undoOutline, OL, popNew, popListShow, popInsert, popOpenDraft, PN, draftOn, pmeta, setStatus, toggleInclude, targetsDialog, targetFigures, showInspector, moveTo, ED, selectAllShown, openJoined, selectClick, clearSel, joinedPieces, chooseAnotherFolder, noteFolders, chooseFolder, chooseProjectsFolder, pickFromFolder, lostPick, keepSpot, restoreSpot, showStart, toggleClassic, commandPalette, toggleFocus, chooseColour, colourOf, setGoal, goalNow, sideWidth, showSaved, importNoble, S, P, commentSize, importProject, newProject, importWord, listAll, replaceEverywhere, togglePop, popSave, goTo, showRecent, togglePageView, updateCorner, cornerFigures, pageMenu, spell, spellCheckNow, showDictionary, saveDictionary, openWordDoc, openMdFile, openDocFile, chooseWordDoc, addComment,
+window.RN = { learnWords, get TA() { return TA; }, ghostTake, typingAidsMenu, predictWordsDialog, applyLook, rwOn, toggleRwLook, rwMenu, rwSync, rwStart, rememberPlace, recentList, openRecent, newBlankDoc, renderChanges, menuClearOf, TM, setMenuSee, showMenu, languageDialog, langTagAt, docLangTag, dictAt, thesaurus, measuredPage, previewPages, printPreview, closePreview, renderPreview, exportComments, commentEntries, PV, insertToc, updateToc, tocLines, pageBreaks, pageGeom, paintPageEnds, applyPageWidth, pageSetupDialog, toggleTrack, trackingHere, TRK, headerFooterDialog, mergeCells, splitCells, insertField, updateFields, fieldResult, stepChange, changeAtCaret, changesInPage, decideHere, decideIds, decideAll, changesDialog, toggleMarkup, setMarkup, nextMarkup, markupView, previewFinal, reviewItems, undoDecision, paintAuthors, specialCharDialog, convertQuotes, curlyFor, linkDialog, copyFormat, pasteFormat, get copiedFormat() { return copiedFormat; }, pastedLines, pasteMode, setPasteMode, pageStarts, browse, searchWeb, wordsToSearch, bookWhole, setDocDir: (d) => { docDir = d; }, bookMarksBlob, BK, bookHighlight, bookComment, bookCommentOp, bookBookmarkOp, exportBookMarks, paintBook, bookOn, setWordsLook, growFont, supSub, paraSpacing, pageBreak, startNewPage, fontWordsDialog, insertTableAt, tableRow, tableCol, tableDelete, tableEqual, tableLines, tableItems, cellOfSel, toggleTree, treeHidden, menuItems, menuItemsAll, toggleSpread, sizeSpread, saveAs, saveAsBlob, removeColours, changeCase, listLevel, restartNumbering, listItems, insertBookmark, goToBookmark, bookmarkName, renderOutline, toggleOutline, outlineMove, olStep, olLevelBy, undoOutline, OL, popNew, popListShow, popInsert, popOpenDraft, PN, draftOn, pmeta, setStatus, toggleInclude, targetsDialog, targetFigures, showInspector, moveTo, ED, selectAllShown, openJoined, selectClick, clearSel, joinedPieces, chooseAnotherFolder, noteFolders, chooseFolder, chooseProjectsFolder, pickFromFolder, lostPick, keepSpot, restoreSpot, showStart, toggleClassic, commandPalette, toggleFocus, chooseColour, colourOf, setGoal, goalNow, sideWidth, showSaved, importNoble, S, P, commentSize, importProject, newProject, importWord, listAll, replaceEverywhere, togglePop, popSave, goTo, showRecent, togglePageView, updateCorner, cornerFigures, pageMenu, spell, spellCheckNow, showDictionary, saveDictionary, openWordDoc, openMdFile, openDocFile, chooseWordDoc, addComment,
   commentAction, askAuthor, renderComments, toggleComments, goToWords, openProject, chooseProject, backToNotes, reopenProject, reopenDoc, openRoot, updateWordCopy, wordFlush, get wordDue() { return [...wordDue]; }, wordsIn, countWords, countBranch, codes, get findCur() { return findCur; }, openFind, findAll, findGo, replaceOne, replaceAll, showHeadings, importNotebook, shareNote, shareText, shareWord, copyForEmail, importWord, exportNotes, rtfBlob, saveOriginalRtf, useDocDir: (d) => { docDir = d; }, pickedNothing, deviceCheck, diag, renderTree, showPdfIn, addPdfEntry, exportProject, exportProjectTo, set testNoAsk(v) { RN_TEST_NOASK = v; }, newScrivener, scrivBackups, insertNote, fnOn, renderFootnotes, fontsDialog, PAGE_FONTS, compileDialog, compileBook, compileLines, compilePrint, compileModule, kvGet, kvSet, joinedParts, wordModule, saveFile, setActive, setSplit, get A() { return A; }, md, ed, flushSave, refresh, openNote, newNote, moveNote, addPictures, pasteLines, COMMANDS, VERSION };
 
 start();

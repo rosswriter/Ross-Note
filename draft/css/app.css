@@ -1154,3 +1154,13 @@ body.rwlook #tracking:not([hidden]) { background: #C0392B; color: #fff; border-r
 body.rwlook .pane.cbelow .cpanel { width: auto; max-width: none; border-left: 0; border-top: 1px solid var(--rw-line); }
 body.rwlook #panes:not(.split) .pane .head { display: none; }
 #rwfmt .fb.on, #rwfmt .fb.on[data-f^="h"] { background: var(--rw-accent); color: #fff; }
+
+/* 1.18.0: predictive typing: the rest of a name, in grey after the caret (Tab, or a tap, takes it) */
+.ghost { position: fixed; z-index: 40; color: #8a8a8a; white-space: pre; pointer-events: auto; cursor: pointer;
+  padding: 0 1px; border-radius: 3px; }
+.ghost[hidden] { display: none; }
+body.dark .ghost { color: #8d96a8; }
+@media (pointer: coarse) {
+  /* on the tablet: a little more of a button, to tap */
+  .ghost { background: rgba(70, 110, 200, 0.12); outline: 1px solid rgba(70, 110, 200, 0.35); padding: 0 4px; }
+}
