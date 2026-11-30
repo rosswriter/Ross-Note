@@ -13,7 +13,7 @@
 //
 // Scenes with things this can't keep (footnotes, tracked changes, tables...) aren't written
 // at all: blockers() says which, and the tablet shows them read-only.
-import { unzip, zip, imageSize, extOf, noteToken, splitNotes, noteParasXml, emptyNotesXml, NOTE_A, NOTE_STYLES, usualLook } from "./wordio.js?v=1.9.22-d1.16.0";
+import { unzip, zip, imageSize, extOf, noteToken, splitNotes, noteParasXml, emptyNotesXml, NOTE_A, NOTE_STYLES, usualLook } from "./wordio.js?v=1.9.22-d1.17.0";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -298,10 +298,40 @@ const onOff = (rpr, name) => {
   const v = e.getAttributeNS(W, "val") || e.getAttribute("w:val");
   return name === "u" ? !!v && v !== "none" : name === "highlight" ? !!v && v !== "none" : !(v === "0" || v === "false" || v === "off");
 };
-function richOf(paras) {
+// (1.17.0) a comment's list paragraphs: "• " for a bulleted one, "1. ", "2. "… for a numbered one, else ""
+export const BULLET = "• ";
+function listMarks(paras, bullets) {
+  let n = 0;
+  return paras.map((p) => {
+    const ppr = [...p.children].find((x) => isW(x, "pPr"));
+    const np = ppr && [...ppr.children].find((x) => isW(x, "numPr"));
+    const id = np && [...np.children].find((x) => isW(x, "numId"));
+    const v = id && wval(id, "val");
+    if (!v || v === "0") return "";
+    if (!bullets || bullets.has(v)) return BULLET;
+    n += 1;
+    return n + ". ";
+  });
+}
+function bulletIdsOf(numDoc) {
+  const out = new Set();
+  if (!numDoc) return out;
+  const abs = new Map();
+  for (const a of numDoc.getElementsByTagNameNS(W, "abstractNum")) {
+    const l0 = [...a.getElementsByTagNameNS(W, "lvl")].find((l) => (wval(l, "ilvl") || "0") === "0");
+    const f = l0 && l0.getElementsByTagNameNS(W, "numFmt")[0];
+    abs.set(wval(a, "abstractNumId"), f ? wval(f, "val") : "decimal");
+  }
+  for (const n of numDoc.getElementsByTagNameNS(W, "num")) {
+    const a = n.getElementsByTagNameNS(W, "abstractNumId")[0];
+    if (a && abs.get(wval(a, "val")) === "bullet") out.add(wval(n, "numId"));
+  }
+  return out;
+}
+function richOf(paras, marks = []) {
   let any = false;
-  const lines = paras.map((p) => {
-    const runs = [];
+  const lines = paras.map((p, k) => {
+    const runs = marks[k] ? [{ t: marks[k], b: false, i: false, u: false, h: false }] : [];
     for (const r of p.getElementsByTagNameNS(W, "r")) {
       let up = r.parentNode, gone = false;
       while (up && up !== p) { if (isW(up, "del") || isW(up, "moveFrom")) { gone = true; break; } up = up.parentNode; }
@@ -338,13 +368,17 @@ export async function readComments(files) {
   if (!cT) return [];
   const cdoc = parse(cT);
   const out = [], byPara = new Map();
+  const nName = partByType(rels, "word/document.xml", "numbering");
+  const nT = nName && await get(nName);
+  const bullets = bulletIdsOf(nT ? parse(nT) : null);
   for (const c of cdoc.getElementsByTagNameNS(W, "comment")) {
     const paras = [...c.getElementsByTagNameNS(W, "p")];
-    const text = paras.map((p) => textAndMarks(p).text.split(OBJ).join("")).join("\n").trim();
+    const marks = listMarks(paras, bullets);
+    const text = paras.map((p, k) => marks[k] + textAndMarks(p).text.split(OBJ).join("")).join("\n").trim();
     const item = { id: wval(c, "id"), author: wval(c, "author") || "", initials: wval(c, "initials") || "",
       date: wval(c, "date") || "", text, words: "", parent: null, done: false };
     // RossDraft 1.7.0: its bold, italic, underline and highlighting, when it has any
-    const rich = richOf(paras);
+    const rich = richOf(paras, marks);
     if (rich) item.rich = rich;
     out.push(item);
     const last = paras[paras.length - 1];
@@ -715,7 +749,7 @@ export async function patchDocx(files, old, oldSigs, lines, pictureBytes, notes 
 
   const buildP = async (ln, j, tmpl, oneToOne) => {
     if (ln.table) {
-      const { tableXml } = await import("./wordio.js?v=1.9.22-d1.16.0");
+      const { tableXml } = await import("./wordio.js?v=1.9.22-d1.17.0");
       const pgSz = sectPr && wkid(sectPr, "pgSz"), pgMar = sectPr && wkid(sectPr, "pgMar");
       const num = (el, a, d) => { const v = el && (el.getAttributeNS(W, a) || el.getAttribute("w:" + a)); return v ? parseInt(v, 10) : d; };
       const width = num(pgSz, "w", 11906) - num(pgMar, "left", 1417) - num(pgMar, "right", 1417);
@@ -957,7 +991,7 @@ export async function patchDocx(files, old, oldSigs, lines, pictureBytes, notes 
     const n = Math.max(1, ...rows.map((r) => r.length));
     const oldT = oi != null ? srcEl(oi) : null;
     if (!oldT) {
-      const { cellsTableXml } = await import("./wordio.js?v=1.9.22-d1.16.0");
+      const { cellsTableXml } = await import("./wordio.js?v=1.9.22-d1.17.0");
       const t = parse(`<w:x xmlns:w="${W}">${cellsTableXml(ln, textW)}</w:x>`).documentElement.firstElementChild;
       return doc.importNode(t, true);
     }
@@ -1390,7 +1424,7 @@ async function openPackage(files) {
     relsDoc.documentElement.appendChild(rel);
     const ov = ctDoc.createElementNS(CT, "Override");
     ov.setAttribute("PartName", "/" + name);
-    ov.setAttribute("ContentType", type === "commentsExtended" ? CT_COMMENTS_EX : CT_COMMENTS);
+    ov.setAttribute("ContentType", type === "commentsExtended" ? CT_COMMENTS_EX : type === "numbering" ? CT_NUMBERING : CT_COMMENTS);
     ctDoc.documentElement.appendChild(ov);
     return d;
   };
@@ -1409,6 +1443,32 @@ async function openPackage(files) {
   return pkg;
 }
 
+const CT_NUMBERING = "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
+const numberingXml = () => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${W}"/>`;
+// (1.17.0) the file's bulleted list for comments: one already there (its first level a bullet), else a new one
+function bulletNum(pkg) {
+  if (pkg._bullet) return pkg._bullet;
+  const nd = pkg.part("numbering", numberingXml());
+  const have = [...bulletIdsOf(nd)];
+  if (have.length) return (pkg._bullet = have[0]);
+  const root = nd.documentElement;
+  const ids = (tag, attr) => [...root.getElementsByTagNameNS(W, tag)].map((e) => +wval(e, attr) || 0);
+  const aid = Math.max(0, ...ids("abstractNum", "abstractNumId")) + 1;
+  const nid = Math.max(0, ...ids("num", "numId")) + 1;
+  let lv = "";
+  for (let k = 0; k < 9; k++) {
+    lv += `<w:lvl w:ilvl="${k}"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="${"•◦▪"[k % 3]}"/>` +
+      `<w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 * (k + 1)}" w:hanging="360"/></w:pPr></w:lvl>`;
+  }
+  const frag = parse(`<w:x xmlns:w="${W}"><w:abstractNum w:abstractNumId="${aid}"><w:multiLevelType w:val="hybridMultilevel"/>` +
+    `${lv}</w:abstractNum><w:num w:numId="${nid}"><w:abstractNumId w:val="${aid}"/></w:num></w:x>`).documentElement;
+  const [abs, num] = [...frag.children].map((x) => nd.importNode(x, true));
+  const firstNum = [...root.children].find((x) => isW(x, "num"));
+  root.insertBefore(abs, firstNum || null);
+  root.appendChild(num);
+  return (pkg._bullet = String(nid));
+}
+
 const commentsXml = () => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${W}" ` +
   `xmlns:w14="${W14}" xmlns:mc="${MC}" mc:Ignorable="w14"/>`;
 const commentsExXml = () => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w15:commentsEx xmlns:w15="${W15}" ` +
@@ -1425,13 +1485,29 @@ export const wordNow = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
 
 // the paragraphs of a comment's text (each line one), the first with Word's annotation mark; with rich (RossDraft
 // 1.7.0: lines of runs [{ t, b, i, u, h }]) its bold, italic, underline and highlighting too
-function fillComment(cdoc, c, text, taken, lastId, rich) {
+function fillComment(cdoc, c, text, taken, lastId, rich, bullet) {
   for (const x of [...c.children]) c.removeChild(x);
   const lines = rich && rich.length ? rich : String(text || "").split("\n");
-  lines.forEach((line, k) => {
+  lines.forEach((line0, k) => {
+    let line = line0;
     const p = cdoc.createElementNS(W, "w:p");
     p.setAttributeNS(W14, "w14:paraId", k === lines.length - 1 && lastId ? lastId : newParaId(taken));
     p.setAttributeNS(W14, "w14:textId", "77777777");
+    // (1.17.0) a line starting "• ": a bulleted paragraph (a real Word list)
+    const first = typeof line === "string" ? line : ((line[0] && line[0].t) || "");
+    if (bullet && first.startsWith(BULLET)) {
+      line = typeof line === "string" ? line.slice(BULLET.length) : [{ ...line[0], t: line[0].t.slice(BULLET.length) }, ...line.slice(1)];
+      const ppr = cdoc.createElementNS(W, "w:pPr");
+      const np = cdoc.createElementNS(W, "w:numPr");
+      const il = cdoc.createElementNS(W, "w:ilvl");
+      il.setAttributeNS(W, "w:val", "0");
+      const ni = cdoc.createElementNS(W, "w:numId");
+      ni.setAttributeNS(W, "w:val", bullet());
+      np.appendChild(il);
+      np.appendChild(ni);
+      ppr.appendChild(np);
+      p.appendChild(ppr);
+    }
     if (k === 0) {
       const r = cdoc.createElementNS(W, "w:r");
       r.appendChild(cdoc.createElementNS(W, "w:annotationRef"));
@@ -1513,7 +1589,7 @@ function addComment(pkg, st, { sp, so, ep, eo, text, rich, author, initials, dat
   c.setAttributeNS(W, "w:author", author || "Ross Note");
   c.setAttributeNS(W, "w:date", date || wordNow());
   if (initials) c.setAttributeNS(W, "w:initials", initials);
-  fillComment(st.cdoc, c, text, st.taken, null, rich);
+  fillComment(st.cdoc, c, text, st.taken, null, rich, () => bulletNum(pkg));
   st.cdoc.documentElement.appendChild(c);
   st.comments.push(c);
   st.byId.set(id, c);
@@ -1619,7 +1695,7 @@ export async function commentEdit(files, op) {
   else if (op.kind === "reply") addComment(pkg, st, { ...op, parentId: op.id });
   else if (op.kind === "edit") {
     const ps = c.getElementsByTagNameNS(W, "p");
-    fillComment(st.cdoc, c, op.text, st.taken, ps.length ? paraIdOf(ps[ps.length - 1]) : null, op.rich);
+    fillComment(st.cdoc, c, op.text, st.taken, ps.length ? paraIdOf(ps[ps.length - 1]) : null, op.rich, () => bulletNum(pkg));
   } else if (op.kind === "resolve") {
     const e = st.exFor(st.pidOf(c), true);
     e.setAttributeNS(W15, "w15:done", op.done ? "1" : "0");
