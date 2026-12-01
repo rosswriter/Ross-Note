@@ -1,4 +1,4 @@
-// RossDraft / RW-Draft 1.20.4: a PDF presented, a page at a time, filling the screen, with drawing over it
+// RossDraft / RW-Draft 1.20.5: a PDF presented, a page at a time, filling the screen, with drawing over it
 // (a slide show saved from PowerPoint or LibreOffice as PDF, say).
 //   - Next / previous: swipe, tap the right or left side (with the Hand), the arrow keys, Page Down / Up, Space;
 //     the bar's ‹ ›; Esc (or Done) to finish.
@@ -30,7 +30,7 @@ export async function present(doc, start = 1, opts = {}) {
   const root = document.createElement("div");
   root.className = "present";
   root.tabIndex = -1;
-  root.innerHTML = `<div class="pstage"><canvas class="pslide"></canvas><canvas class="pink"></canvas>
+  root.innerHTML = `<div class="pstage"><div class="pslide"></div><canvas class="pink"></canvas>
     <div class="pscroll pscrollx"><div></div></div><div class="pscroll pscrolly"><div></div></div></div>
     <div class="pbar"><button data-a="prev" title="The page before (←)">‹</button><span class="pnum"></span>
     <button data-a="next" title="The next page (→, Space)">›</button><span class="psep"></span>
@@ -77,7 +77,7 @@ export async function present(doc, start = 1, opts = {}) {
   const G = 12;                                      // (the space between pages, in the PDF's points)
   const sizes = [], tops = [], lefts = [];           // (each page's [width, height], top and left in the column, in points)
   let colW = 1, colH = 1, fit = 1, zoom = 1, ox = 0, oy = 0, W = 1, H = 1;
-  let rendered = null, tasks = [], seq = 0, rt = 0;
+  let task = null, rt = 0, lastZoom = 0;
   const pages = new Map();                           // (the pages fetched, for drawing)
   const getPage = async (k) => { if (!pages.has(k)) pages.set(k, await doc.getPage(k)); return pages.get(k); };
   const dpr = () => window.devicePixelRatio || 1;
@@ -92,7 +92,7 @@ export async function present(doc, start = 1, opts = {}) {
   const sizeStage = () => {
     W = stage.clientWidth; H = stage.clientHeight;
     const d = dpr();
-    for (const c of [slide, ink]) {
+    for (const c of [ink]) {
       c.style.left = "0px"; c.style.top = "0px"; c.style.width = W + "px"; c.style.height = H + "px";
       const cw = Math.round(W * d), ch = Math.round(H * d);
       if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
@@ -127,6 +127,7 @@ export async function present(doc, start = 1, opts = {}) {
     oy = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, oy));
   };
   const zoomTo = (z, cx = W / 2, cy = H / 2) => {
+    stopMotion(); lastZoom = Date.now();
     z = Math.max(1, Math.min(ZMAX, z));
     const a = where(cx, cy);                         // (the place under (cx, cy), kept there)
     if (!zoomed()) fit = fitOf(n);
@@ -136,50 +137,160 @@ export async function present(doc, start = 1, opts = {}) {
     view();
   };
   const panBy = (dx, dy) => { ox += dx; oy += dy; view(); };
-  // the page moved or zoomed: shown at once (the last drawing stretched into place), drawn sharp a moment later
-  const view = () => {
+  // --- 1.20.5: moving smoothly. A flick keeps the page going and slows it gently to a stop (as the tablet's own
+  // scrolling does); the keys, the wheel and ‹ › glide to where they go rather than jump. A touch stops it.
+  let motion = 0;
+  const stopMotion = () => { if (motion) cancelAnimationFrame(motion); motion = 0; anim = null; };
+  const now_ = () => performance.now();
+  const frameNow = () => { if (frame) { cancelAnimationFrame(frame); frame = 0; } show(); };
+  const fling = (vx, vy) => {             // (px per ms)
+    stopMotion();
+    let t = now_();
+    const step = () => {
+      const t1 = now_(), dt = Math.min(40, t1 - t); t = t1;
+      const ox0 = ox, oy0 = oy;
+      ox += vx * dt; oy += vy * dt;
+      frameNow();
+      if (ox === ox0) vx = 0;              // (at an end: stopped that way)
+      if (oy === oy0) vy = 0;
+      const f = Math.pow(0.9965, dt);
+      vx *= f; vy *= f;
+      motion = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+    };
+    motion = requestAnimationFrame(step);
+  };
+  let anim = null;
+  const glideBy = (dx, dy, ms = 240) => {
+    const base = anim ? [anim.tx, anim.ty] : [ox, oy];
+    if (motion && !anim) stopMotion();
+    anim = { fx: ox, fy: oy, tx: base[0] + dx, ty: base[1] + dy, t0: now_(), ms };
+    if (motion) return;
+    const step = () => {
+      if (!anim) { motion = 0; return; }
+      const a = anim, u = Math.min(1, (now_() - a.t0) / a.ms), e = 1 - Math.pow(1 - u, 3);
+      ox = a.fx + (a.tx - a.fx) * e; oy = a.fy + (a.ty - a.fy) * e;
+      frameNow();
+      if (u >= 1) { anim = null; motion = 0; return; }
+      motion = requestAnimationFrame(step);
+    };
+    motion = requestAnimationFrame(step);
+  };
+  // 1.20.5, smooth scrolling: each page is drawn once at the zoom in use, into a picture of its own, and kept;
+  // scrolling only slides those pictures (the graphics chip's work: nothing is drawn while the pages move). A page
+  // coming near is drawn ahead, one at a time; pages far off are let go. While the zoom changes the pictures are
+  // stretched, and drawn sharp again once it stops. The view is updated once a frame, however many moves come.
+  const BUDGET = 12e6;                                // (a page's picture at most this many pixels: memory on a tablet)
+  const pics = new Map();                             // page -> { el, strips, s (the scale it was drawn at), w, h (CSS px at s) }
+  const STRIP = 512;                                  // (each picture cut in strips this many pixels high: only those on the
+                                                      //  screen are shown, so the screen's compositing stays a screenful)
+  let frame = 0, drawing = false, gen = 0;
+  const view = () => { if (!frame) frame = requestAnimationFrame(show); };
+  const show = () => {
+    frame = 0;
     clamp();
     if (zoomed()) {                                  // (the page in the middle of the screen is the one "showing")
       const k = pageAtY(H / 2);
       if (k !== n) { n = k; num.textContent = `${n} / ${N}`; }
     }
-    if (rendered) {
-      const k = scale() / rendered.s;
-      slide.style.transformOrigin = "0 0";
-      slide.style.transform = `translate(${ox - rendered.ox * k}px, ${oy - rendered.oy * k}px) scale(${k})`;
-    }
+    place();
     paint();
     bars();
     zb.textContent = zoomed() ? Math.round(zoom * 100) + "%" : "Fit";
     root.classList.toggle("zoomed", zoomed());
-    clearTimeout(rt); rt = setTimeout(render, 90);
+    clearTimeout(rt);
+    if (needed().some((k) => !pics.has(k) || !pics.get(k).el.isConnected)) drawNext();      // (a page coming into view)
+    rt = setTimeout(drawNext, 140);                   // (and, once things are still, sharp at this zoom)
   };
-  const render = async () => {
-    const my = ++seq, d = dpr(), s = scale(), at0 = { s, ox, oy }, show = visible();
-    for (const t of tasks) { try { t.cancel(); } catch (e) { /* done */ } }
-    tasks = [];
-    const off = document.createElement("canvas");
-    off.width = slide.width; off.height = slide.height;
-    const g = off.getContext("2d");
-    for (const k of show) {
-      const pg = await getPage(k);
-      if (my !== seq) return;
-      const r = rectOf(k), vp = pg.getViewport({ scale: s * d }), x = Math.round(r.x * d), y = Math.round(r.y * d);
-      g.fillStyle = "#fff";
-      g.fillRect(x, y, Math.ceil(vp.width), Math.ceil(vp.height));
-      // (a clear background: PDF.js would otherwise paint the whole canvas white, over the pages drawn before it)
-      const t = pg.render({ canvas: off, canvasContext: g, viewport: vp, transform: [1, 0, 0, 1, x, y], background: "rgba(0,0,0,0)" });
-      tasks.push(t);
-      try { await t.promise; } catch (e) { return; }
-      if (my !== seq) return;
+  // the pages to have pictures of: at Fit the one showing; zoomed in, those on the screen or within a screen of it
+  const needed = (reach = H) => {
+    if (!zoomed()) return [n];
+    const out = [];
+    for (let k = 1; k <= N; k++) { const r = rectOf(k); if (r.y < H + reach && r.y + r.h > -reach) out.push(k); else if (r.y >= H + reach) break; }
+    return out;
+  };
+  // every picture put where its page is now (stretched, mid-zoom); pages far off let go
+  const place = () => {
+    const keep = new Set(needed(H * 2)), s = scale();
+    for (const [k, p] of pics) {
+      if (!keep.has(k)) { drop(p); pics.delete(k); continue; }
+      const r = rectOf(k), sx_ = r.w / p.w, sy_ = r.h / p.h, d = dpr();
+      for (const st of p.strips) {                    // (only the tiles on the screen shown)
+        const y0 = r.y + st.top * sy_, y1 = y0 + st.hgt * sy_, x0 = r.x + st.left * sx_, x1 = x0 + st.wid * sx_;
+        const on = y1 > -8 && y0 < H + 8 && x1 > -8 && x0 < W + 8;
+        if (st.c.hidden === on) st.c.hidden = !on;
+      }
+      // (at the zoom it was drawn at: moved by whole screen pixels and not scaled, so it's copied, not resampled)
+      p.el.style.transform = Math.abs(sx_ - 1) < 1e-4 && Math.abs(sy_ - 1) < 1e-4
+        ? `translate3d(${Math.round(r.x * d) / d}px, ${Math.round(r.y * d) / d}px, 0)`
+        : `translate3d(${r.x}px, ${r.y}px, 0) scale(${sx_}, ${sy_})`;
+      p.el.hidden = !zoomed() && k !== n;
     }
-    const sg = slide.getContext("2d");
-    sg.clearRect(0, 0, slide.width, slide.height);
-    sg.drawImage(off, 0, 0);
-    rendered = at0;
-    const k = scale() / rendered.s;           // (moved again while it was drawing: stretched into place till the next)
-    slide.style.transform = k === 1 && ox === at0.ox && oy === at0.oy ? "" : `translate(${ox - at0.ox * k}px, ${oy - at0.oy * k}px) scale(${k})`;
+    void s;
   };
+  const drop = (p) => { p.el.remove(); for (const st of p.strips) st.c.width = 0; };
+  // draw the next page that needs it (on the screen first, then those coming), one at a time
+  const drawNext = async () => {
+    if (drawing) return;
+    const s = scale(), want = needed();
+    const onScreen = want.filter((k) => { const r = rectOf(k); return r.y < H && r.y + r.h > 0; });
+    const order = onScreen.concat(want.filter((k) => !onScreen.includes(k)).sort((a, b) => Math.abs(rectOf(a).y - H / 2) - Math.abs(rectOf(b).y - H / 2)));
+    const zoomingNow = Date.now() - lastZoom < 130;
+    const k = order.find((q) => !pics.has(q) || (!zoomingNow && Math.abs(pics.get(q).s / s - 1) > 1e-6));
+    if (!k) return;
+    drawing = true;
+    const g0 = gen;
+    try {
+      const pg = await getPage(k);
+      const [w0, h0] = sizes[k], w = w0 * s, h = h0 * s;
+      const d = Math.min(dpr(), Math.sqrt(BUDGET / (w * h)));   // (very far in: a little less fine, to stay within memory)
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(w * d)); c.height = Math.max(1, Math.round(h * d));
+      c.className = "ppage";
+      c.style.width = w + "px"; c.style.height = h + "px";
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+      const t = pg.render({ canvasContext: g, canvas: c, viewport: pg.getViewport({ scale: s * d }) });
+      task = t;
+      try { await t.promise; } catch (e) { return; }
+      if (gen !== g0 || !root.isConnected) return;
+      // cut in strips
+      const el = document.createElement("div"), strips = [];
+      el.className = "ppage";
+      el.style.width = w + "px"; el.style.height = h + "px";
+      // (cut a few tiles a frame, so a newly drawn page never holds the screen up)
+      let made = 0;
+      for (let y = 0; y < c.height; y += STRIP) for (let x = 0; x < c.width; x += STRIP) {
+        if (++made % 6 === 0) { await new Promise((ok) => requestAnimationFrame(ok)); if (gen !== g0 || !root.isConnected) { c.width = 0; return; } }
+        const hh = Math.min(STRIP, c.height - y), ww = Math.min(STRIP, c.width - x), sc = document.createElement("canvas");
+        sc.width = ww; sc.height = hh;
+        sc.getContext("2d").drawImage(c, x, y, ww, hh, 0, 0, ww, hh);
+        const top = y / c.height * h, hgt = hh / c.height * h, left = x / c.width * w, wid = ww / c.width * w;
+        sc.style.top = top + "px"; sc.style.height = hgt + "px"; sc.style.left = left + "px"; sc.style.width = wid + "px";
+        sc.hidden = true;
+        el.appendChild(sc);
+        strips.push({ c: sc, top, hgt, left, wid, py: y, px: x });
+      }
+      const pw0 = c.width, ph0 = c.height;
+      c.width = 0;
+      const old = pics.get(k);
+      pics.set(k, { el, strips, s, w, h, pw: pw0, ph: ph0 });
+      slide.appendChild(el);
+      if (old) drop(old);
+      place();
+    } finally {
+      drawing = false; task = null;
+      if (root.isConnected) setTimeout(drawNext, 0);    // (and the next, if any)
+    }
+  };
+  // a page turned (at Fit) or the screen changed: the pictures redrawn afresh
+  const fresh = () => {
+    gen++;
+    if (task) { try { task.cancel(); } catch (e) { /* done */ } }
+    drawing = false;
+    if (zoomed()) return;
+    for (const [k, p] of pics) if (k !== n || Math.abs(p.s / scale() - 1) > 1e-6) { drop(p); pics.delete(k); }
+  };
+  const render = () => drawNext();
   // the screen's size changed (or the first time): the zoom and the place in the middle kept
   const showPage = async (keepView) => {
     const a = keepView ? where(W / 2, H / 2) : { k: n, fx: 0.5, fy: 0.5 };
@@ -188,28 +299,25 @@ export async function present(doc, start = 1, opts = {}) {
     fit = fitOf(zoomed() ? a.k : n);
     putAt(a, W / 2, H / 2);
     num.textContent = `${n} / ${N}`;
-    rendered = null; slide.style.transform = "";
-    slide.getContext("2d").clearRect(0, 0, slide.width, slide.height);
-    view();
-    clearTimeout(rt);
+    fresh();
+    show();
     await render();
   };
   // to a page: at Fit, that page whole; zoomed in, its top at the top of the screen, the zoom and the place across kept
   const go = (to) => {
     to = Math.max(1, Math.min(N, to));
     chosen = null; shaping = null;
-    if (zoomed()) { n = to; oy = -tops[to] * scale(); num.textContent = `${n} / ${N}`; view(); return; }
+    if (zoomed()) { n = to; num.textContent = `${n} / ${N}`; stopMotion(); glideBy(0, -tops[to] * scale() - oy, 320); return; }
     if (to === n) return;
     n = to;
     fit = fitOf(n);
     num.textContent = `${n} / ${N}`;
-    rendered = null; slide.style.transform = "";
-    slide.getContext("2d").clearRect(0, 0, slide.width, slide.height);
+    fresh();
     view();
     if (n < N) getPage(n + 1).catch(() => {});      // (the next page fetched ahead, so turning is quick)
   };
   // a screenful on (or back), zoomed in: on to the next page's top when the foot of this one is showing
-  const screenful = (dir) => panBy(0, -dir * H * 0.85);
+  const screenful = (dir) => glideBy(0, -dir * H * 0.85, 320);
 
   // --- scroll bars along the stage's edges, when zoomed in (drag them with a mouse)
   const bars = () => {
@@ -243,11 +351,15 @@ export async function present(doc, start = 1, opts = {}) {
 
   // --- drawings: points as shares of the page (0..1), so any screen, any zoom
   const strokes = (k = n) => (drawings[k] = drawings[k] || []);
+  let inkBlank = false;                               // (nothing drawn on the drawing layer: no need to clear it again)
   const paint = (extra) => {
+    const show = visible();
+    const any = !!extra || !!chosen || show.some((k) => drawings[k] && drawings[k].length);
+    if (!any && inkBlank) return;
+    inkBlank = !any;
     const g = ink.getContext("2d");
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, ink.width, ink.height);
-    const show = visible();
     for (const k of show) for (const s of strokes(k)) drawStroke(g, s, k);
     if (extra) drawStroke(g, extra, extra.pg);
     if (chosen && show.includes(chosen.pg) && strokes(chosen.pg).includes(chosen)) drawHandles(g, chosen);
@@ -373,11 +485,12 @@ export async function present(doc, start = 1, opts = {}) {
   };
   ink.addEventListener("pointerdown", (e) => {
     if (e.button > 0) return;
+    stopMotion();
     try { ink.setPointerCapture(e.pointerId); } catch (er) { /* (gone already) */ }
     e.preventDefault();
     if (e.pointerType === "touch") touches.set(e.pointerId, stageXY(e));
     if (touches.size >= 2) {                  // a second finger: pinch and scroll, whatever the tool; the stroke begun dropped
-      cur = null; swipe = null; drag = null;
+      cur = null; swipe = null; drag = null; stopMotion();
       if (shaping) { shaping.s.points = shaping.before; shaping = null; }
       pinch = pinchState();
       paint();
@@ -406,7 +519,7 @@ export async function present(doc, start = 1, opts = {}) {
     }
     if (t === "hand") {
       swipe = { x: e.clientX, y: e.clientY, t: Date.now() };
-      if (zoomed()) drag = { x: e.clientX, y: e.clientY };
+      if (zoomed()) drag = { x: e.clientX, y: e.clientY, trail: [[e.timeStamp || now_(), e.clientX, e.clientY]] };
       return;
     }
     if (t === "erase") { eraseAt(at(e, pk), pk, true); cur = { tool: "erase" }; return; }
@@ -420,7 +533,7 @@ export async function present(doc, start = 1, opts = {}) {
       // the place under the fingers' middle stays under it, and follows it as they move
       const a = where(pinch.cx, pinch.cy);
       if (!zoomed()) fit = fitOf(n);
-      zoom = z;
+      zoom = z; lastZoom = Date.now();
       putAt(a, now.cx, now.cy);
       pinch.cx = now.cx; pinch.cy = now.cy;
       view();
@@ -443,6 +556,8 @@ export async function present(doc, start = 1, opts = {}) {
     if (drag) {
       panBy(e.clientX - drag.x, e.clientY - drag.y);
       drag.x = e.clientX; drag.y = e.clientY;
+      drag.trail.push([e.timeStamp || now_(), e.clientX, e.clientY]);
+      if (drag.trail.length > 8) drag.trail.shift();
       return;
     }
     if (!cur) return;
@@ -473,8 +588,17 @@ export async function present(doc, start = 1, opts = {}) {
     }
     if (swipe && (tool === "hand" || drag)) {
       const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y, dt = Date.now() - swipe.t;
-      const wasZoomed = !!drag;
+      const wasZoomed = !!drag, trail = drag && drag.trail;
       swipe = null; drag = null;
+      // let go while moving: the page glides on (the speed over the last moments)
+      if (trail && trail.length > 1) {
+        const tEnd = e.timeStamp || now_(), recent = trail.filter((q) => tEnd - q[0] < 150);
+        if (recent.length > 1) {
+          const [a, b2] = [recent[0], recent[recent.length - 1]], dt = Math.max(8, b2[0] - a[0]);
+          const vx = (b2[1] - a[1]) / dt, vy = (b2[2] - a[2]) / dt;
+          if (Math.hypot(vx, vy) > 0.25 && tEnd - b2[0] < 100) { fling(vx, vy); return; }
+        }
+      }
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && dt < 500) {
         // a double tap: zoom in to twice there, or back to the whole page
         const [x, y] = stageXY(e), now = Date.now();
@@ -519,7 +643,12 @@ export async function present(doc, start = 1, opts = {}) {
     e.preventDefault();
     const [x, y] = stageXY(e), dy = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY, dx = e.deltaMode === 1 ? e.deltaX * 30 : e.deltaX;
     if (e.ctrlKey || e.metaKey) { zoomTo(zoom * Math.exp(-dy / 200), x, y); return; }
-    if (zoomed()) { panBy(-(e.shiftKey ? dy : dx), e.shiftKey ? 0 : -dy); return; }
+    if (zoomed()) {
+      const mx = -(e.shiftKey ? dy : dx), my = e.shiftKey ? 0 : -dy;
+      if (e.deltaMode !== 0 || Math.abs(dy) >= 40 || Math.abs(dx) >= 40) glideBy(mx, my, 180);
+      else { stopMotion(); panBy(mx, my); }
+      return;
+    }
     const now = Date.now();
     if (now - wheelAt > 250) wheelTurn = 0;            // (a new turn of the wheel, after a pause)
     wheelAt = now;
@@ -550,6 +679,7 @@ export async function present(doc, start = 1, opts = {}) {
   let resolveDone;
   const finished = new Promise((ok) => { resolveDone = ok; });
   const done = async () => {
+    stopMotion();
     window.removeEventListener("resize", onResize);
     window.removeEventListener("keydown", onKey, true);
     document.removeEventListener("fullscreenchange", onFs);
@@ -588,10 +718,10 @@ export async function present(doc, start = 1, opts = {}) {
     else if (k === "0") zoomTo(1);
     // zoomed in, the arrows scroll, and Page Down / Up, Space (a presenter's clicker) a screenful, on through the
     // pages; at Fit they (and the rest) turn the page
-    else if (z && k === "ArrowDown") panBy(0, -step);
-    else if (z && k === "ArrowUp") panBy(0, step);
-    else if (z && k === "ArrowRight") panBy(-step, 0);
-    else if (z && k === "ArrowLeft") panBy(step, 0);
+    else if (z && k === "ArrowDown") glideBy(0, -step, 160);
+    else if (z && k === "ArrowUp") glideBy(0, step, 160);
+    else if (z && k === "ArrowRight") glideBy(-step, 0, 160);
+    else if (z && k === "ArrowLeft") glideBy(step, 0, 160);
     else if (z && (k === "PageDown" || k === " " || k === "Enter")) screenful(e.shiftKey && k === " " ? -1 : 1);
     else if (z && (k === "PageUp" || k === "Backspace")) screenful(-1);
     else if (k === "ArrowRight" || k === "ArrowDown" || k === "PageDown" || k === " " || k === "Enter") go(n + 1);
@@ -642,6 +772,31 @@ export async function present(doc, start = 1, opts = {}) {
     // where the page is on the screen (client pixels)
     pageRect(k = n) { const r = stage.getBoundingClientRect(), p = rectOf(k); return { left: r.left + p.x, top: r.top + p.y, width: p.w, height: p.h }; },
     stageRect() { return stage.getBoundingClientRect(); },
+    // (for checking:) drawn sharp at the zoom now? the drawn pages' colour at a place on the stage; dark pixels in a band
+    get sharp() { const s = scale(); return needed(0).every((k) => pics.has(k) && Math.abs(pics.get(k).s / s - 1) < 1e-6); },
+    // the drawn page's colour at a place on the stage ([0,0,0,0] off the pages)
+    drawnAt(x, y) {
+      const k = zoomed() ? pageAtY(y) : n, p = pics.get(k), r = rectOf(k);
+      if (!p || x < r.x || y < r.y || x >= r.x + r.w || y >= r.y + r.h) return [0, 0, 0, 0];
+      const u = Math.floor((x - r.x) / r.w * p.pw), v = Math.floor((y - r.y) / r.h * p.ph);
+      const st = p.strips.find((q) => u >= q.px && u < q.px + q.c.width && v >= q.py && v < q.py + q.c.height);
+      return st ? [...st.c.getContext("2d").getImageData(u - st.px, v - st.py, 1, 1).data] : [0, 0, 0, 0];
+    },
+    darkIn(y0, y1) {
+      let c = 0;
+      for (const [k, p] of pics) {
+        const r = rectOf(k);
+        if (!zoomed() && k !== n) continue;
+        for (const st of p.strips) {
+          const sy0 = r.y + st.py / p.ph * r.h, sy1 = r.y + (st.py + st.c.height) / p.ph * r.h, a = Math.max(y0, sy0), b = Math.min(y1, sy1);
+          if (b <= a) continue;
+          const v0 = Math.floor((a - sy0) / (sy1 - sy0) * st.c.height), v1 = Math.ceil((b - sy0) / (sy1 - sy0) * st.c.height);
+          const px = st.c.getContext("2d").getImageData(0, v0, st.c.width, Math.max(1, v1 - v0)).data;
+          for (let i = 0; i < px.length; i += 4) if (px[i + 3] && px[i] < 128) c++;
+        }
+      }
+      return c;
+    },
     setColour(c) { colour = c; mark(); },
     setWidth(w) { width = w; sz.value = String(w); },
   };

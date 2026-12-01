@@ -1237,8 +1237,11 @@ body.dark .ghost { color: #8d96a8; }
 .present { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column; background: #000; outline: none;
   -webkit-user-select: none; user-select: none; }
 .present .pstage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-.present .pslide, .present .pink { position: absolute; display: block; }
-.present .pslide { will-change: transform; }
+.present .pink { position: absolute; display: block; }
+.present .pslide { position: absolute; inset: 0; overflow: hidden; }
+.present .ppage { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.present .ppage[hidden], .present .ppage canvas[hidden] { display: none; }
+.present .ppage canvas { position: absolute; display: block; }
 .present .pink { touch-action: none; cursor: crosshair; }
 .present[data-tool="hand"] .pink { cursor: default; }
 .present.zoomed[data-tool="hand"] .pink { cursor: grab; }
