@@ -1238,22 +1238,32 @@ body.dark .ghost { color: #8d96a8; }
   -webkit-user-select: none; user-select: none; }
 .present .pstage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .present .pslide, .present .pink { position: absolute; display: block; }
-.present .pslide { background: #fff; box-shadow: 0 0 0 1px #222; }
+.present .pslide { will-change: transform; }
 .present .pink { touch-action: none; cursor: crosshair; }
-.present[data-tool="hand"] .pink { cursor: default; touch-action: pan-y; }
+.present[data-tool="hand"] .pink { cursor: default; }
+.present.zoomed[data-tool="hand"] .pink { cursor: grab; }
+.present .pscroll { position: absolute; z-index: 2; background: rgba(0,0,0,.12); border-radius: 7px; touch-action: none; }
+.present .pscroll[hidden] { display: none; }
+.present .pscrollx { left: 8px; right: 22px; bottom: 6px; height: 12px; }
+.present .pscrolly { top: 8px; bottom: 22px; right: 6px; width: 12px; }
+.present .pscroll > div { position: absolute; background: rgba(30,30,36,.6); box-shadow: 0 0 0 1.5px rgba(255,255,255,.85); border-radius: 6px; min-width: 24px; min-height: 24px; }
+.present .pscrollx > div { top: 0; bottom: 0; }
+.present .pscrolly > div { left: 0; right: 0; }
+.present .pscroll:hover > div { background: rgba(30,30,36,.8); }
+.present .pbar .pzoom { font-size: 15px; min-width: 60px; font-variant-numeric: tabular-nums; }
 .present[data-tool="erase"] .pink { cursor: cell; }
-.present .pbar { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
-  background: #16151a; color: #e8e3d9; overflow-x: auto; scrollbar-width: none; font: 15px system-ui, sans-serif; }
-.present .pbar button, .present .pbar select { flex: none; min-width: 44px; height: 44px; padding: 0 10px; border: 0; border-radius: 8px;
+.present .pbar { flex: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px; padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  background: #16151a; color: #e8e3d9; font: 15px system-ui, sans-serif; }
+.present .pbar button, .present .pbar select { flex: none; min-width: 42px; height: 44px; padding: 0 8px; border: 0; border-radius: 8px;
   background: transparent; color: inherit; font: inherit; font-size: 20px; cursor: pointer; }
 .present .pbar select { font-size: 15px; background: #2a2930; }
 .present .pbar button:hover { background: #2a2930; }
 .present .pbar button.on { background: #3d6fb6; color: #fff; }
 .present .pbar [data-a="clear"], .present .pbar .pdone { font-size: 15px; }
 .present .pbar .pdone { background: #2a2930; }
-.present .pnum { flex: none; min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+.present .pnum { flex: none; min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; }
 .present .ptools, .present .pinks { display: flex; gap: 2px; }
-.present .psep { flex: none; width: 1px; height: 28px; margin: 0 6px; background: #3a3940; }
-.present .pinkc { min-width: 32px !important; width: 32px; height: 32px !important; padding: 0 !important; margin: 6px 3px;
+.present .psep { flex: none; width: 1px; height: 28px; margin: 0 4px; background: #3a3940; }
+.present .pinkc { min-width: 30px !important; width: 30px; height: 30px !important; padding: 0 !important; margin: 7px 3px;
   border-radius: 50% !important; box-shadow: inset 0 0 0 2px rgba(255,255,255,.25); }
 .present .pinkc.on { box-shadow: 0 0 0 3px #16151a, 0 0 0 5px #fff; background-clip: padding-box; }

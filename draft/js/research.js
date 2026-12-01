@@ -66,6 +66,13 @@ export async function showPdf(box, file, actions = {}) {
   const scroller = () => box.closest(".scroller") || box.closest(".pdfscroll") || document.scrollingElement;
 
   // --- the bar
+  let barSel = null;
+  bar.addEventListener("pointerdown", (e) => {
+    const sel = window.getSelection();
+    barSel = sel && !sel.isCollapsed && sel.rangeCount ? { range: sel.getRangeAt(0).cloneRange(), t: Date.now() } : null;
+    if (e.target.closest("button")) e.preventDefault();          // (the button doesn't take the focus, or the selection)
+  }, true);
+  bar.addEventListener("click", () => setTimeout(() => { barSel = null; }, 0));
   const btn = (label, title, fn, cls) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -214,7 +221,8 @@ export async function showPdf(box, file, actions = {}) {
   const ends = new Map();              // text layer -> its end-of-content marker
   const resetEnd = (end, lay) => { lay.append(end); end.style.width = ""; end.style.height = ""; end.style.userSelect = ""; lay.classList.remove("selecting"); };
   let pointerDown = false, prevRange = null;
-  const onPDown = () => { pointerDown = true; };
+  let lastPointer = "mouse";
+  const onPDown = (e) => { pointerDown = true; lastPointer = e.pointerType || "mouse"; };
   const onPUp = () => { pointerDown = false; ends.forEach(resetEnd); prevRange = null; };
   const onSelChange = () => {
     if (!box.isConnected) return;
@@ -251,7 +259,6 @@ export async function showPdf(box, file, actions = {}) {
   const onKeyUp = () => { if (!pointerDown) ends.forEach(resetEnd); };
   document.addEventListener("pointerdown", onPDown);
   document.addEventListener("pointerup", onPUp);
-  document.addEventListener("pointercancel", onPUp);
   window.addEventListener("blur", onBlur);
   document.addEventListener("keyup", onKeyUp);
   document.addEventListener("selectionchange", onSelChange);
@@ -634,6 +641,23 @@ export async function showPdf(box, file, actions = {}) {
   const marks = [];                    // { key, page, kind, colour [r,g,b], quads [[8 numbers]…], rect, text, contents, author, date, ref, changed, deleted }
   const marksRead = new Map();         // page -> promise
   let dirty = false, keyNo = 0;
+  // 1.20.1: Undo / Redo for highlights, comments and notes (each change: the marks' state before and after)
+  const FIELDS = ["deleted", "colour", "contents", "date", "changed"];
+  const pick = (m) => Object.fromEntries(FIELDS.map((f) => [f, m[f]]));
+  const undos = [], redos = [];
+  const record = (entries) => { if (entries.length) { undos.push(entries); redos.length = 0; } };
+  const change = (m, fn) => { const before = pick(m); fn(); return { m, before, after: pick(m) }; };
+  const replay = (from, to, side) => {
+    const op = from.pop();
+    if (!op) return false;
+    for (const e of op) { Object.assign(e.m, e[side]); redraw(e.m.page); }
+    to.push(op);
+    setDirty(marks.some((m) => (m.ref ? m.changed || m.deleted : !m.deleted)));
+    if (side === "before" && op[0]) goTo(op[0].m.page);
+    return true;
+  };
+  const undoMark = () => replay(undos, redos, "before");
+  const redoMark = () => replay(redos, undos, "after");
   const setDirty = (v = true) => { dirty = v; if (saveB) saveB.disabled = !v; listB.textContent = `Comments (${live().length})`; };
   const live = () => marks.filter((m) => !m.deleted);
   const nowDate = () => { const d = new Date(), p2 = (n) => String(n).padStart(2, "0");
@@ -766,6 +790,9 @@ export async function showPdf(box, file, actions = {}) {
   };
   const selectionOnPages = () => {
     const sel = window.getSelection();
+    if (sel && (sel.isCollapsed || !sel.rangeCount) && barSel && Date.now() - barSel.t < 3000) {
+      try { sel.removeAllRanges(); sel.addRange(barSel.range); } catch (e) { /* gone */ }
+    }
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
     const range = wholeWords(sel.getRangeAt(0));
     const byPage = new Map();
@@ -822,6 +849,7 @@ export async function showPdf(box, file, actions = {}) {
       made.push(m);
       redraw(pgSel.page);
     }
+    record(made.map((m) => ({ m, before: { ...pick(m), deleted: true }, after: pick(m) })));
     window.getSelection().removeAllRanges();
     setDirty();
     return made;
@@ -870,6 +898,7 @@ export async function showPdf(box, file, actions = {}) {
     const m = { key: ++keyNo, page: k, kind: "Text", colour: [255, 235, 59], quads: [], rect: [px, py - 20, px + 20, py],
       text: "", contents, author: await author(), date: nowDate(), ref: null, changed: true, deleted: false };
     marks.push(m);
+    record([{ m, before: { ...pick(m), deleted: true }, after: pick(m) }]);
     redraw(k);
     setDirty();
     return m;
@@ -890,14 +919,12 @@ export async function showPdf(box, file, actions = {}) {
     if (!r) return;
     if (r.remove) { removeMark(m); return; }
     if (m.kind === "Text" && !r.text) { removeMark(m); return; }
-    m.contents = r.text;
-    m.date = nowDate();
-    m.changed = true;
+    record([change(m, () => { m.contents = r.text; m.date = nowDate(); m.changed = true; })]);
     redraw(m.page);
     setDirty();
   };
-  const removeMark = (m) => { m.deleted = true; redraw(m.page); setDirty(); };
-  const recolour = (m, colour) => { m.colour = COLOURS[colour]; m.changed = true; redraw(m.page); setDirty(); };
+  const removeMark = (m) => { record([change(m, () => { m.deleted = true; })]); redraw(m.page); setDirty(); };
+  const recolour = (m, colour) => { record([change(m, () => { m.colour = COLOURS[colour]; m.changed = true; })]); redraw(m.page); setDirty(); };
   const markAt = (k, cx, cy) => {
     const s = slots[k - 1], b = s.getBoundingClientRect();
     const [W, H] = sizes[k] || [baseVp.width, baseVp.height];
@@ -1105,7 +1132,7 @@ export async function showPdf(box, file, actions = {}) {
   let presenting = null;
   const presentNow = async (start) => {
     if (presenting) return presenting;
-    const { present } = await import("./present.js?v=1.9.22-d1.20.0");
+    const { present } = await import("./present.js?v=1.9.22-d1.20.1");
     presenting = await present(doc, start || pageNow(), { onEnd: null });
     box.classList.add("presenting");
     presenting.finished.then((last) => { presenting = null; box.classList.remove("presenting"); goTo(last); });
@@ -1131,6 +1158,11 @@ export async function showPdf(box, file, actions = {}) {
   const onMenu = async (e) => {
     const s = e.target.closest && e.target.closest(".pdfpage");
     if (!s || !box.contains(s)) return;
+    // 1.20.1: a finger held on words starts the tablet's own selecting (its handles to drag): left to it. The
+    // menu then comes from pressing and holding the selected words, or a place with no words.
+    const how = e.pointerType || lastPointer, byTouch = how === "touch" || how === "pen";
+    const onWords = e.target.closest(".textLayer") && e.target !== e.target.closest(".textLayer") && !e.target.classList.contains("endOfContent");
+    if (byTouch && onWords && !selectionOnPages()) return;
     e.preventDefault();
     closeMenu();
     const k = +s.dataset.n, r = s.getBoundingClientRect();
@@ -1214,6 +1246,7 @@ export async function showPdf(box, file, actions = {}) {
     get garbled() { return isGarbled; },
     get found() { return found.length; },
     present: presentNow, get presenting() { return presenting; },
+    undo: undoMark, redo: redoMark, get canUndo() { return undos.length > 0; }, get canRedo() { return redos.length > 0; },
     find, goTo, pageNow, pictureAt, picturesOn, savePicture, savePages,
     get dirty() { return dirty; }, get marks() { return live(); }, selectionOnPages, marksLines, exportMarks, saveMarks, allMarks, highlightSelection, commentSelection,
     placeNote, editMark, removeMark, recolour, toggleSide, get bytes() { return bytes; },
@@ -1227,7 +1260,6 @@ export async function showPdf(box, file, actions = {}) {
       document.removeEventListener("keydown", onKeys, true);
       document.removeEventListener("pointerdown", onPDown);
       document.removeEventListener("pointerup", onPUp);
-      document.removeEventListener("pointercancel", onPUp);
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("selectionchange", onSelChange);
