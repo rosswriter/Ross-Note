@@ -1242,11 +1242,11 @@ body.dark .ghost { color: #8d96a8; }
 .present .pink { touch-action: none; cursor: crosshair; }
 .present[data-tool="hand"] .pink { cursor: default; }
 .present.zoomed[data-tool="hand"] .pink { cursor: grab; }
-.present .pscroll { position: absolute; z-index: 2; background: rgba(0,0,0,.12); border-radius: 7px; touch-action: none; }
+.present .pscroll { position: absolute; z-index: 2; background: rgba(0,0,0,.12); border-radius: 9px; touch-action: none; }
 .present .pscroll[hidden] { display: none; }
-.present .pscrollx { left: 8px; right: 22px; bottom: 6px; height: 12px; }
-.present .pscrolly { top: 8px; bottom: 22px; right: 6px; width: 12px; }
-.present .pscroll > div { position: absolute; background: rgba(30,30,36,.6); box-shadow: 0 0 0 1.5px rgba(255,255,255,.85); border-radius: 6px; min-width: 24px; min-height: 24px; }
+.present .pscrollx { left: 8px; right: 30px; bottom: 6px; height: 18px; }
+.present .pscrolly { top: 8px; bottom: 30px; right: 6px; width: 18px; }
+.present .pscroll > div { position: absolute; background: rgba(30,30,36,.6); box-shadow: 0 0 0 1.5px rgba(255,255,255,.85); border-radius: 9px; min-width: 40px; min-height: 40px; }
 .present .pscrollx > div { top: 0; bottom: 0; }
 .present .pscrolly > div { left: 0; right: 0; }
 .present .pscroll:hover > div { background: rgba(30,30,36,.8); }

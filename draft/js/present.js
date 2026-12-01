@@ -1,4 +1,4 @@
-// RossDraft / RW-Draft 1.20.2: a PDF presented, a page at a time, filling the screen, with drawing over it
+// RossDraft / RW-Draft 1.20.3: a PDF presented, a page at a time, filling the screen, with drawing over it
 // (a slide show saved from PowerPoint or LibreOffice as PDF, say).
 //   - Next / previous: swipe, tap the right or left side (with the Hand), the arrow keys, Page Down / Up, Space;
 //     the bar's ‹ ›; Esc (or Done) to finish.
@@ -8,7 +8,8 @@
 //   - Boxes and circles (1.20.2): touch one (with the Hand, Box or Circle) to choose it, or draw one:
 //     drag its middle to move it, a handle to resize it; Delete removes it, Esc or a touch elsewhere lets it go.
 //   - Draw: Pen, Highlighter (see-through), Line, Arrow, Box, Circle; six colours; three thicknesses; Eraser (a
-//     touch takes away what it touches); Undo; Clear. A stylus draws even with the Hand chosen.
+//     touch takes away what it touches); Undo; Clear. A stylus draws even with the Hand chosen,
+//     except zoomed in, when the Hand scrolls whatever touches it.
 //   - The drawings stay with each page while the PDF is open (back and forth, and the next time it's presented),
 //     and go when it's closed. Nothing is changed in the PDF.
 
@@ -320,7 +321,8 @@ export async function present(doc, start = 1, opts = {}) {
       paint();
       return;
     }
-    const t = tool === "hand" && e.pointerType === "pen" ? "pen" : tool;          // (a stylus always draws)
+    // (with the Hand, a stylus draws on the whole page, but zoomed in it scrolls, as a finger does: 1.20.3)
+    const t = tool === "hand" && e.pointerType === "pen" && zoom <= 1.001 ? "pen" : tool;
     // a box or circle: its handles resize it, its middle moves it (with the Hand, Box or Circle chosen)
     if (tool === "hand" || SHAPES.has(tool)) {
       const [sx0, sy0] = stageXY(e), p = at(e);
