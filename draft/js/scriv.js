@@ -15,10 +15,10 @@
 // text as it now is (the nearest place they occur), so Scrivener finds them where it left them.
 // RossDraft's own settings for it (targets, status, Compile) are kept in Settings/rossdraft.json.
 
-import { ProjectStore, PNote, FLAG_COLOURS } from "./project.js?v=1.9.22-d1.19.0";
-import * as md from "./md.js?v=1.9.22-d1.19.0";
-import * as wordio from "./wordio.js?v=1.9.22-d1.19.0";
-import * as rtf from "./rtf.js?v=1.9.22-d1.19.0";
+import { ProjectStore, PNote, FLAG_COLOURS } from "./project.js?v=1.9.22-d1.19.1";
+import * as md from "./md.js?v=1.9.22-d1.19.1";
+import * as wordio from "./wordio.js?v=1.9.22-d1.19.1";
+import * as rtf from "./rtf.js?v=1.9.22-d1.19.1";
 
 const SPECIAL = new Set(["DraftFolder", "ResearchFolder", "TrashFolder"]);
 const UNSAFE = ["Scrv_fn"];
@@ -811,6 +811,14 @@ export class ScrivStore extends ProjectStore {
   async pdfFile(n) {
     const info = this.info.get(n.raw);
     return info && info.other && /\.pdf$/i.test(info.other) ? fileAt(this.handle, info.other) : null;
+  }
+
+  // 1.19.1: a research PDF written back (its highlights and comments saved into it)
+  async writePdf(n, bytes) {
+    if (this.readOnlyAll) throw new Error("This project is open read-only (Scrivener has it open).");
+    const info = this.info.get(n.raw);
+    if (!(info && info.other && /\.pdf$/i.test(info.other))) throw new Error("This entry has no PDF in the project.");
+    await writeAt(this.handle, info.other, bytes);
   }
 
   // a PDF entry: a Scrivener PDF document (left out of Compile), its file content.pdf (Scrivener 3) or <ID>.pdf

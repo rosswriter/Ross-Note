@@ -767,6 +767,37 @@ body.classic .stchip.st-own { color: #7A6A3A; border-color: #7A6A3A; }
 .pdfmenu button:hover, .pdfmenu button:focus { background: var(--ui2); }
 .pdfpics label { display: block; margin: 4px 0; }
 .pdfpics p label { display: inline; margin-right: 10px; }
+/* 1.19.1: highlights and comments */
+.pdfview .pdfbody { display: flex; align-items: flex-start; gap: 0; }
+.pdfview .pdfbody .pdfpages { flex: 1; min-width: 0; }
+.pdfview .pdfside { position: sticky; top: 44px; width: 290px; flex: none; max-height: calc(100vh - 150px); overflow: auto;
+  background: var(--ui); color: var(--ui-ink); border-left: 1px solid var(--line); font-size: 13px; padding: 8px; box-sizing: border-box; }
+.pdfview .pdfsidehead { color: var(--ui-muted); margin: 2px 2px 8px; }
+.pdfview .pdfsideitem { border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; margin-bottom: 6px; background: var(--ui2); cursor: pointer; }
+.pdfview .pdfsidetop { color: var(--ui-muted); display: flex; align-items: center; gap: 6px; }
+.pdfview .pdfsidewords { margin-top: 4px; font-style: italic; }
+.pdfview .pdfsidesaid { margin-top: 4px; white-space: pre-wrap; }
+.pdfview .pdfsidebtns { margin-top: 5px; display: flex; gap: 6px; }
+.pdfview .pdfsidebtns button { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--ui); color: var(--ui-ink); cursor: pointer; }
+.pdfsw { display: inline-block; width: 13px; height: 13px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); vertical-align: -2px; flex: none; }
+.pdfview .pdfbar .pdfhl .pdfsw { margin-right: 5px; }
+.pdfview .pdfbar .pdfhlc { min-width: 22px; padding: 3px 5px; margin-left: -4px; }
+.pdfview .pdfbar button:disabled { opacity: .45; cursor: default; }
+.pdfview .pdfmarks { position: absolute; inset: 0; pointer-events: none; }
+.pdfview .pdfmark { position: absolute; }
+.pdfview .pdfmark-highlight { background: var(--mc); mix-blend-mode: multiply; opacity: .55; border-radius: 2px; }
+.pdfview .pdfmark-underline, .pdfview .pdfmark-squiggly { border-bottom: 2px solid var(--mc); }
+.pdfview .pdfmark-strikeout { background: linear-gradient(transparent 46%, var(--mc) 46%, var(--mc) 58%, transparent 58%); }
+.pdfview .pdfmark.pdfflash, .pdfview .pdfnoteicon.pdfflash { outline: 3px solid #e65100; opacity: .9; }
+.pdfview .pdfnoteicon, .pdfview .pdfsaid { position: absolute; pointer-events: auto; transform: translate(0, 0); cursor: pointer;
+  border: 1px solid rgba(0,0,0,.35); border-radius: 4px; font-size: 13px; line-height: 1; padding: 3px 4px; color: #333; z-index: 3; }
+.pdfview .pdfsaid { background: #fff8c4; transform: translate(-30%, -70%); padding: 1px 2px; font-size: 12px; }
+.pdfview.pdfplacing .pdfpage { cursor: crosshair; }
+.pdfview.pdfplacing .textLayer span { cursor: crosshair; }
+.pdfmenu .pdfmenucolours { display: flex; gap: 6px; padding: 4px 12px 6px; }
+.pdfmenu .pdfmenucolours .pdfsw { width: 24px; height: 24px; padding: 0; border-radius: 5px; cursor: pointer; }
+.pdfcomment blockquote { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid #f0c000; background: rgba(240,192,0,.1); font-style: italic; }
+.pdfcomment textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 6px; border-radius: 6px; border: 1px solid var(--line); }
 #reader { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #reader[hidden] { display: none; }
 #reader .pdfscroll { flex: 1; overflow: auto; }

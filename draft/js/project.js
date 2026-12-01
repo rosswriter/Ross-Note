@@ -12,10 +12,10 @@
 //
 // For the rest of Ross Note an entry looks like a note: its text is "# Title" and the scene as Markdown,
 // with the scene's pictures as media/<id>/<name> (kept in memory, never written as files).
-import * as md from "./md.js?v=1.9.22-d1.19.0";
-import * as wordio from "./wordio.js?v=1.9.22-d1.19.0";
-import { blockers, patchDocx, sigOf, readComments, commentEdit, stripColours, readBookmarks, bookmarkEdit, changeOp, readHF, writeHF, setChangeInfo, writePage } from "./wordpatch.js?v=1.9.22-d1.19.0";
-import * as rtf from "./rtf.js?v=1.9.22-d1.19.0";
+import * as md from "./md.js?v=1.9.22-d1.19.1";
+import * as wordio from "./wordio.js?v=1.9.22-d1.19.1";
+import { blockers, patchDocx, sigOf, readComments, commentEdit, stripColours, readBookmarks, bookmarkEdit, changeOp, readHF, writeHF, setChangeInfo, writePage } from "./wordpatch.js?v=1.9.22-d1.19.1";
+import * as rtf from "./rtf.js?v=1.9.22-d1.19.1";
 
 export const PROJECT_EXT = ".rwproj";
 const FORMAT = "ross-writer-project";
@@ -650,6 +650,18 @@ export class ProjectStore {
       for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
       return await (await d.getFileHandle(parts[parts.length - 1])).getFile();
     } catch (e) { return null; }
+  }
+
+  // 1.19.1: a research PDF written back (its highlights and comments saved into it)
+  async writePdf(n, bytes) {
+    const rel = n.raw && n.raw.pdf;
+    if (!rel || /^([a-z]:[\\/]|[\\/])/i.test(rel)) throw new Error("This entry's PDF isn't in the project folder.");
+    const parts = String(rel).split(/[\\/]+/).filter(Boolean);
+    let d = this.handle;
+    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
+    const w = await (await d.getFileHandle(parts[parts.length - 1])).createWritable();
+    await w.write(bytes);
+    await w.close();
   }
 
   // Notes ▸ Add a PDF…: a PDF entry (left out of Compile), its file copied into the project, as Ross Writer

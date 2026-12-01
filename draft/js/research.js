@@ -48,8 +48,16 @@ export async function showPdf(box, file, actions = {}) {
   note.hidden = true;
   const pages = document.createElement("div");
   pages.className = "pdfpages";
-  box.append(bar, note, pages);
+  // 1.19.1: the pages, and beside them (when shown) the highlights and comments
+  const body = document.createElement("div");
+  body.className = "pdfbody";
+  const side = document.createElement("div");
+  side.className = "pdfside";
+  side.hidden = true;
+  body.append(pages, side);
+  box.append(bar, note, body);
   const data = new Uint8Array(await file.arrayBuffer());
+  let bytes = data.slice();            // (the PDF as it is now: PDF.js is handed the other copy, and keeps it)
   const doc = await L.getDocument({ data, standardFontDataUrl: new URL("../vendor/pdfjs/standard_fonts/", import.meta.url).href,
     isEvalSupported: false }).promise;
   const N = doc.numPages;
@@ -101,6 +109,16 @@ export async function showPdf(box, file, actions = {}) {
   count.className = "pdfcount";
   bar.appendChild(count);
   btn("Pictures…", "Save this page, or every page, as a picture", () => picturesDialog());
+  // 1.19.1: highlights and comments
+  const hlB = btn("Highlight", "Highlight the words selected (choose the colour with ▾)", () => highlightSelection(hlColour), "pdfhl");
+  const hlSw = document.createElement("span");
+  hlSw.className = "pdfsw";
+  hlB.prepend(hlSw);
+  btn("▾", "The highlight's colour", (e) => colourMenu(e.currentTarget), "pdfhlc");
+  btn("Comment…", "A comment on the words selected (none selected: a note placed where you next click or tap)", () => commentSelection());
+  const listB = btn("Comments", "The highlights and comments in this PDF, beside the pages", () => toggleSide());
+  const saveB = (actions.saveBack || actions.save) ? btn("Save", "Save the highlights and comments into the PDF (Ctrl+S)", () => saveMarks(), "pdfsave") : null;
+  if (saveB) saveB.disabled = true;
   if (actions.share) btn(navigator.canShare && navigator.canShare({ files: [file] }) ? "Share…" : "Save a Copy…", "Open it in another app, or keep a copy", () => actions.share(file));
   if (actions.close) btn("Close", "Close the PDF", () => actions.close(), "pdfclose");
 
@@ -148,18 +166,20 @@ export async function showPdf(box, file, actions = {}) {
     drawn.set(k, sc);
     if (tasks.get(k)) { try { tasks.get(k).cancel(); } catch (e) { /* done */ } }
     if (!sizes[k]) { await pageSize(k); size(); }
+    await marksOf(k);                  // (its highlights and comments: drawn by us, not in the picture of the page)
     const page = await doc.getPage(k);
     const vp = page.getViewport({ scale: sc * (window.devicePixelRatio || 1) });
     // drawn on a canvas of its own; the old one (stretched to the new size: softer) stays until it's done
     const c = document.createElement("canvas");
     c.width = Math.floor(vp.width);
     c.height = Math.floor(vp.height);
-    const t = page.render({ canvas: c, canvasContext: c.getContext("2d"), viewport: vp });
+    const t = page.render({ canvas: c, canvasContext: c.getContext("2d"), viewport: vp, annotationMode: L.AnnotationMode.ENABLE_STORAGE });
     tasks.set(k, t);
     try { await t.promise; } catch (e) { if (drawn.get(k) === sc) drawn.delete(k); return; }
     if (drawn.get(k) !== sc) return;
     const old = s.querySelector("canvas");
     if (old) old.replaceWith(c); else s.prepend(c);
+    drawMarks(k);
     await textLayer(k, s, page, sc);
   };
   const textLayer = async (k, s, page, sc) => {
@@ -545,34 +565,508 @@ export async function showPdf(box, file, actions = {}) {
     return savePages(how, fmt, dpi, k);
   };
 
+  // --- 1.19.1: highlights and comments, read from the PDF and saved into it (standard PDF highlight and note
+  // annotations, as Ross Writer, Acrobat and Okular make and read). The ones it has are drawn by us over the page
+  // (PDF.js told not to draw them: noView), so they can be changed, removed and added to; Save writes them all back.
+  const COLOURS = { yellow: [255, 235, 59], green: [118, 255, 122], blue: [100, 181, 246], pink: [255, 128, 171] };
+  const KINDS = { Highlight: "Highlight", Underline: "Underline", StrikeOut: "StrikeOut", Squiggly: "Squiggly", Text: "Text" };
+  let hlColour = "yellow";
+  hlSw.style.background = `rgb(${COLOURS.yellow})`;
+  const marks = [];                    // { key, page, kind, colour [r,g,b], quads [[8 numbers]…], rect, text, contents, author, date, ref, changed, deleted }
+  const marksRead = new Map();         // page -> promise
+  let dirty = false, keyNo = 0;
+  const setDirty = (v = true) => { dirty = v; if (saveB) saveB.disabled = !v; listB.textContent = `Comments (${live().length})`; };
+  const live = () => marks.filter((m) => !m.deleted);
+  const nowDate = () => { const d = new Date(), p2 = (n) => String(n).padStart(2, "0");
+    return `D:${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`; };
+  const marksOf = (k) => {
+    if (!marksRead.has(k)) marksRead.set(k, (async () => {
+      const page = await doc.getPage(k);
+      let list = [];
+      try { list = await page.getAnnotations(); } catch (e) { list = []; }
+      const items = (await textOf(k)).items;
+      for (const a of list) {
+        const kind = KINDS[a.subtype];
+        if (!kind) continue;
+        let quads = [];
+        if (a.quadPoints && a.quadPoints.length >= 8) {
+          const q = Array.from(a.quadPoints);
+          for (let i = 0; i + 7 < q.length; i += 8) quads.push(q.slice(i, i + 8));
+        }
+        const rect = Array.from(a.rect || [0, 0, 0, 0]);
+        if (!quads.length && kind !== "Text") quads = [[rect[0], rect[3], rect[2], rect[3], rect[0], rect[1], rect[2], rect[1]]];
+        const col = a.color && a.color.length >= 3 ? [a.color[0], a.color[1], a.color[2]] : (kind === "Text" ? [255, 235, 59] : COLOURS.yellow);
+        const m = { key: ++keyNo, page: k, kind, colour: col, quads, rect, ref: a.id || null, popup: a.popupRef || null,
+          contents: (a.contentsObj && a.contentsObj.str) || a.contents || "", author: (a.titleObj && a.titleObj.str) || a.title || "",
+          date: a.modificationDate || a.creationDate || "", text: kind === "Text" ? "" : wordsUnder(items, quads), changed: false, deleted: false };
+        marks.push(m);
+        if (m.ref) doc.annotationStorage.setValue(m.ref, { noView: true });
+      }
+      listB.textContent = `Comments (${live().length})`;
+      if (!side.hidden) fillSide();
+    })().catch(() => {}));
+    return marksRead.get(k);
+  };
+  // the words a highlight lies over (for the list), from the page's text
+  const wordsUnder = (items, quads) => {
+    const out = [];
+    for (const it of items) {
+      if (!it.str || !it.transform) continue;
+      const x = it.transform[4], y = it.transform[5], h = Math.abs(it.transform[3]) || 10, w = it.width || 0;
+      for (const q of quads) {
+        const xs = [q[0], q[2], q[4], q[6]], ys = [q[1], q[3], q[5], q[7]];
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        if (y + h * 0.5 >= y0 && y + h * 0.5 <= y1 && x + w > x0 + 1 && x < x1 - 1) {
+          // only the part of the line inside the highlight (by the letters' share of its width)
+          const n = it.str.length, a0 = w ? Math.max(0, Math.round((x0 - x) / w * n)) : 0, a1 = w ? Math.min(n, Math.round((x1 - x) / w * n)) : n;
+          out.push(it.str.slice(a0, Math.max(a0, a1)).trim());
+          break;
+        }
+      }
+    }
+    return out.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  };
+  // drawn over page k (as shares of its size: the same at any zoom)
+  const drawMarks = (k) => {
+    const s = slots[k - 1];
+    let lay = s.querySelector(".pdfmarks");
+    if (!lay) { lay = document.createElement("div"); lay.className = "pdfmarks"; const c = s.querySelector("canvas"); if (c) c.after(lay); else s.prepend(lay); }
+    lay.textContent = "";
+    const [W, H] = sizes[k] || [baseVp.width, baseVp.height];
+    const pct = (x0, y0, x1, y1, el) => {
+      el.style.left = (x0 / W * 100) + "%"; el.style.width = ((x1 - x0) / W * 100) + "%";
+      el.style.top = ((H - y1) / H * 100) + "%"; el.style.height = ((y1 - y0) / H * 100) + "%";
+    };
+    for (const m of marks) {
+      if (m.page !== k || m.deleted) continue;
+      const rgb = `rgb(${m.colour.map((v) => Math.round(v)).join(",")})`;
+      if (m.kind === "Text") {
+        const d = document.createElement("button");
+        d.type = "button";
+        d.className = "pdfnoteicon";
+        d.dataset.key = m.key;
+        d.title = (m.author ? m.author + ": " : "") + (m.contents || "(a note)");
+        d.style.background = rgb;
+        const x = m.rect[0], y = m.rect[3];
+        d.style.left = (x / W * 100) + "%";
+        d.style.top = ((H - y) / H * 100) + "%";
+        d.textContent = "✎";
+        d.onclick = (e) => { e.stopPropagation(); editMark(m); };
+        lay.appendChild(d);
+        continue;
+      }
+      for (const q of m.quads) {
+        const xs = [q[0], q[2], q[4], q[6]], ys = [q[1], q[3], q[5], q[7]];
+        const d = document.createElement("div");
+        d.className = "pdfmark pdfmark-" + m.kind.toLowerCase() + (m.contents ? " pdfmark-said" : "");
+        d.dataset.key = m.key;
+        d.style.setProperty("--mc", rgb);
+        pct(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), d);
+        lay.appendChild(d);
+      }
+      if (m.contents) {
+        // a highlight with a comment: a small mark at its end, to open it
+        const q = m.quads[m.quads.length - 1] || [];
+        const d = document.createElement("button");
+        d.type = "button";
+        d.className = "pdfsaid";
+        d.dataset.key = m.key;
+        d.title = (m.author ? m.author + ": " : "") + m.contents;
+        d.style.left = (Math.max(q[0], q[2], q[4], q[6]) / W * 100) + "%";
+        d.style.top = ((H - Math.max(q[1], q[3], q[5], q[7])) / H * 100) + "%";
+        d.textContent = "💬";
+        d.onclick = (e) => { e.stopPropagation(); editMark(m); };
+        lay.appendChild(d);
+      }
+    }
+  };
+  const redraw = (k) => { if (slots[k - 1] && slots[k - 1].querySelector("canvas")) drawMarks(k); if (!side.hidden) fillSide(); listB.textContent = `Comments (${live().length})`; };
+
+  // the words selected on the pages: for each page, its lines as PDF boxes, and the words
+  let lastSel = null;
+  const selectionOnPages = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    const byPage = new Map();
+    for (const r of range.getClientRects()) {
+      if (r.width < 1 || r.height < 1) continue;
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const s = slots.find((x) => { const b = x.getBoundingClientRect(); return cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom; });
+      if (!s) continue;
+      const k = +s.dataset.n, b = s.getBoundingClientRect();
+      const [W, H] = sizes[k] || [baseVp.width, baseVp.height];
+      const f = W / b.width;
+      const box_ = [(r.left - b.left) * f, H - (r.bottom - b.top) * f, (r.right - b.left) * f, H - (r.top - b.top) * f];
+      if (!byPage.has(k)) byPage.set(k, []);
+      byPage.get(k).push(box_);
+    }
+    if (!byPage.size) return null;
+    // the boxes of one line made one (a line's words come as several boxes)
+    const out = [];
+    for (const [k, boxes] of byPage) {
+      boxes.sort((p_, q_) => q_[3] - p_[3] || p_[0] - q_[0]);
+      const lines = [];
+      for (const bx of boxes) {
+        const l = lines.find((x) => Math.min(x[3], bx[3]) - Math.max(x[1], bx[1]) > 0.5 * Math.min(x[3] - x[1], bx[3] - bx[1]));
+        if (l) { l[0] = Math.min(l[0], bx[0]); l[1] = Math.min(l[1], bx[1]); l[2] = Math.max(l[2], bx[2]); l[3] = Math.max(l[3], bx[3]); }
+        else lines.push(bx.slice());
+      }
+      lines.sort((p_, q_) => q_[3] - p_[3]);
+      out.push({ page: k, quads: lines.map(([x0, y0, x1, y1]) => [x0, y1, x1, y1, x0, y0, x1, y0]) });
+    }
+    return { pages: out, text: String(sel).replace(/\s+/g, " ").trim() };
+  };
+  document.addEventListener("selectionchange", function onSel() {
+    if (!box.isConnected) { document.removeEventListener("selectionchange", onSel); return; }
+    const got = selectionOnPages();
+    if (got) lastSel = got;
+  });
+  const takeSelection = () => {
+    const got = selectionOnPages() || lastSel;
+    lastSel = null;
+    return got;
+  };
+  const author = async () => (actions.author ? (await actions.author()) || "" : "");
+  const addMarks = async (got, kind, colour, contents) => {
+    const who = await author();
+    const made = [];
+    for (const pgSel of got.pages) {
+      const xs = pgSel.quads.flatMap((q) => [q[0], q[2]]), ys = pgSel.quads.flatMap((q) => [q[1], q[5]]);
+      const m = { key: ++keyNo, page: pgSel.page, kind, colour, quads: pgSel.quads, rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+        text: got.pages.length === 1 ? got.text : got.text, contents: made.length ? "" : (contents || ""), author: who, date: nowDate(), ref: null, changed: true, deleted: false };
+      marks.push(m);
+      made.push(m);
+      redraw(pgSel.page);
+    }
+    window.getSelection().removeAllRanges();
+    setDirty();
+    return made;
+  };
+  const highlightSelection = async (colour = hlColour, kind = "Highlight") => {
+    const got = takeSelection();
+    if (!got) { say("Select some words on the page first, then Highlight."); return null; }
+    return addMarks(got, kind, COLOURS[colour] || COLOURS.yellow, "");
+  };
+  const commentText = async (title, words, now) => {
+    if (!actions.ask) return null;
+    const f = document.createElement("div");
+    f.className = "pdfcomment";
+    if (words) { const q = document.createElement("blockquote"); q.textContent = words.length > 240 ? words.slice(0, 240) + "…" : words; f.appendChild(q); }
+    const t = document.createElement("textarea");
+    t.rows = 5;
+    t.value = now || "";
+    t.placeholder = "Your comment";
+    f.appendChild(t);
+    setTimeout(() => t.focus(), 50);
+    const v = await actions.ask(title, f, now != null && now !== undefined && title.startsWith("Edit") ? [["Save", "save", true], ["Remove", "remove"]] : [["Save", "save", true]]);
+    if (v === "remove") return { remove: true };
+    return v === "save" ? { text: t.value.trim() } : null;
+  };
+  let placing = false;
+  const commentSelection = async () => {
+    const got = takeSelection();
+    if (!got) {
+      placing = true;
+      box.classList.add("pdfplacing");
+      say("Click or tap where the note should go.");
+      return null;
+    }
+    const r = await commentText("Comment", got.text, "");
+    if (!r) return null;
+    return addMarks(got, "Highlight", COLOURS[hlColour], r.text);
+  };
+  const placeNote = async (k, x, y, contents) => {
+    const [W, H] = sizes[k] || [baseVp.width, baseVp.height];
+    const px = Math.max(0, Math.min(W - 20, x)), py = Math.max(20, Math.min(H, y));
+    if (contents == null) {
+      const r = await commentText("Note", "", "");
+      if (!r || !r.text) return null;
+      contents = r.text;
+    }
+    const m = { key: ++keyNo, page: k, kind: "Text", colour: [255, 235, 59], quads: [], rect: [px, py - 20, px + 20, py],
+      text: "", contents, author: await author(), date: nowDate(), ref: null, changed: true, deleted: false };
+    marks.push(m);
+    redraw(k);
+    setDirty();
+    return m;
+  };
+  pages.addEventListener("click", async (e) => {
+    if (!placing) return;
+    const s = e.target.closest(".pdfpage");
+    if (!s) return;
+    placing = false;
+    box.classList.remove("pdfplacing");
+    const k = +s.dataset.n, b = s.getBoundingClientRect();
+    const [W, H] = sizes[k] || [baseVp.width, baseVp.height];
+    const f = W / b.width;
+    await placeNote(k, (e.clientX - b.left) * f, H - (e.clientY - b.top) * f);
+  });
+  const editMark = async (m) => {
+    const r = await commentText(m.kind === "Text" ? "Edit Note" : "Edit Comment", m.text, m.contents || "");
+    if (!r) return;
+    if (r.remove) { removeMark(m); return; }
+    if (m.kind === "Text" && !r.text) { removeMark(m); return; }
+    m.contents = r.text;
+    m.date = nowDate();
+    m.changed = true;
+    redraw(m.page);
+    setDirty();
+  };
+  const removeMark = (m) => { m.deleted = true; redraw(m.page); setDirty(); };
+  const recolour = (m, colour) => { m.colour = COLOURS[colour]; m.changed = true; redraw(m.page); setDirty(); };
+  const markAt = (k, cx, cy) => {
+    const s = slots[k - 1], b = s.getBoundingClientRect();
+    const [W, H] = sizes[k] || [baseVp.width, baseVp.height];
+    const f = W / b.width, x = (cx - b.left) * f, y = H - (cy - b.top) * f;
+    const hits = marks.filter((m) => m.page === k && !m.deleted && (m.kind === "Text"
+      ? x >= m.rect[0] - 4 && x <= m.rect[2] + 4 && y >= m.rect[1] - 4 && y <= m.rect[3] + 4
+      : m.quads.some((q) => { const xs = [q[0], q[2], q[4], q[6]], ys = [q[1], q[3], q[5], q[7]];
+        return x >= Math.min(...xs) && x <= Math.max(...xs) && y >= Math.min(...ys) && y <= Math.max(...ys); })));
+    return hits.length ? hits[hits.length - 1] : null;
+  };
+  const colourMenu = (anchor) => {
+    closeMenu();
+    menu = document.createElement("div");
+    menu.className = "pdfmenu";
+    for (const name of Object.keys(COLOURS)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.innerHTML = `<span class="pdfsw" style="background:rgb(${COLOURS[name]})"></span> ${name[0].toUpperCase() + name.slice(1)}`;
+      b.onmousedown = (ev) => ev.preventDefault();
+      b.onclick = () => { closeMenu(); hlColour = name; hlSw.style.background = `rgb(${COLOURS[name]})`; if (selectionOnPages() || lastSel) highlightSelection(name); };
+      menu.appendChild(b);
+    }
+    document.body.appendChild(menu);
+    const r = anchor.getBoundingClientRect();
+    menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 4) + "px";
+    menu.style.top = (r.bottom + 2) + "px";
+  };
+  for (const b of [hlB, listB]) b.addEventListener("mousedown", (e) => e.preventDefault());     // (the words stay selected)
+  bar.querySelector(".pdfhlc").addEventListener("mousedown", (e) => e.preventDefault());
+  [...bar.querySelectorAll("button")].find((b) => b.textContent === "Comment…").addEventListener("mousedown", (e) => e.preventDefault());
+
+  // the list beside the pages
+  const toggleSide = async () => {
+    side.hidden = !side.hidden;
+    box.classList.toggle("pdfwithside", !side.hidden);
+    if (!side.hidden) { side.textContent = "Reading the comments…"; await allMarks(); fillSide(); }
+    if (!zoom) { size(); for (const s of slots) { io.unobserve(s); io.observe(s); } }
+  };
+  const allMarks = async () => { for (let k = 1; k <= N; k++) await marksOf(k); };
+  const fillSide = () => {
+    side.textContent = "";
+    const h = document.createElement("div");
+    h.className = "pdfsidehead";
+    const list = live().sort((a, b) => a.page - b.page || (b.rect[3] - a.rect[3]) || a.rect[0] - b.rect[0]);
+    h.textContent = list.length ? `${list.length} highlight${list.length === 1 ? "" : "s"} and comment${list.length === 1 ? "" : "s"}` : "No highlights or comments yet. Select words, then Highlight or Comment…";
+    side.appendChild(h);
+    for (const m of list) {
+      const it = document.createElement("div");
+      it.className = "pdfsideitem";
+      it.dataset.key = m.key;
+      const top = document.createElement("div");
+      top.className = "pdfsidetop";
+      const sw = document.createElement("span");
+      sw.className = "pdfsw";
+      sw.style.background = `rgb(${m.colour.map(Math.round)})`;
+      top.append(sw, `Page ${m.page}` + (m.kind === "Text" ? " · note" : m.kind !== "Highlight" ? " · " + m.kind.toLowerCase() : "") + (m.author ? " · " + m.author : ""));
+      it.appendChild(top);
+      if (m.text) { const q = document.createElement("div"); q.className = "pdfsidewords"; q.textContent = m.text.length > 160 ? m.text.slice(0, 160) + "…" : m.text; it.appendChild(q); }
+      if (m.contents) { const c = document.createElement("div"); c.className = "pdfsidesaid"; c.textContent = m.contents; it.appendChild(c); }
+      const row = document.createElement("div");
+      row.className = "pdfsidebtns";
+      const mk = (label, title, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.title = title; b.onclick = (e) => { e.stopPropagation(); fn(); }; row.appendChild(b); };
+      mk(m.contents ? "Edit" : (m.kind === "Text" ? "Edit" : "Comment"), "Write or change the comment", () => editMark(m));
+      mk("Remove", "Take this highlight or note away", () => removeMark(m));
+      it.appendChild(row);
+      it.onclick = () => showMark(m);
+      side.appendChild(it);
+    }
+  };
+  const showMark = async (m) => {
+    goTo(m.page, true);
+    await draw(slots[m.page - 1]);
+    const s = slots[m.page - 1], sc = scroller(), b = s.getBoundingClientRect();
+    const [, H] = sizes[m.page] || [baseVp.width, baseVp.height];
+    const y = b.top + (H - m.rect[3]) / H * b.height;
+    if (sc && sc !== document.scrollingElement) sc.scrollTop += y - sc.getBoundingClientRect().top - sc.clientHeight / 3;
+    for (const d of s.querySelectorAll(`[data-key="${m.key}"]`)) { d.classList.add("pdfflash"); setTimeout(() => d.classList.remove("pdfflash"), 1400); }
+  };
+
+  // Save: every highlight and note written into the PDF (pdf-lib); ones changed or removed taken out first
+  let saving = false;
+  const saveMarks = async () => {
+    if (saving) return false;
+    saving = true;
+    try {
+      await allMarks();
+      const P = await import("../vendor/pdflib/pdf-lib.esm.min.js");
+      const pdf = await P.PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+      const ctx = pdf.context;
+      const refOf = (id) => { const g = /^(\d+)R(\d*)$/.exec(id || ""); return g ? [+g[1], +(g[2] || 0)] : null; };
+      const pagesL = pdf.getPages();
+      const annotsOf = (k) => {
+        const node = pagesL[k - 1].node;
+        let a = node.lookup(P.PDFName.of("Annots"));
+        if (!(a instanceof P.PDFArray)) { a = ctx.obj([]); node.set(P.PDFName.of("Annots"), a); }
+        return a;
+      };
+      const takeOut = (k, ref) => {
+        const r = refOf(ref);
+        if (!r) return;
+        const a = annotsOf(k);
+        for (let i = a.size() - 1; i >= 0; i--) {
+          const x = a.get(i);
+          if (x instanceof P.PDFRef && x.objectNumber === r[0] && x.generationNumber === r[1]) a.remove(i);
+        }
+      };
+      const text = (t) => P.PDFHexString.fromText(t || "");
+      const made = [];
+      for (const m of marks) {
+        if (!m.changed && !m.deleted) continue;
+        if (m.ref) { takeOut(m.page, m.ref); if (m.popup) takeOut(m.page, m.popup); }
+        if (m.deleted) continue;
+        const col = m.colour.map((v) => +(v / 255).toFixed(4));
+        const d = { Type: "Annot", Subtype: m.kind, Rect: m.rect.map((v) => +v.toFixed(2)), C: col, F: 4,
+          T: text(m.author || ""), M: P.PDFString.of(m.date || nowDate()), NM: text(`rossdraft-${Date.now()}-${m.key}`) };
+        if (m.contents) d.Contents = text(m.contents);
+        if (m.kind === "Text") { d.Name = "Comment"; d.Open = false; }
+        else {
+          d.QuadPoints = m.quads.flat().map((v) => +v.toFixed(2));
+          if (m.text) d.RD = undefined;
+          // how it looks, for programs that don't draw a highlight themselves: the colour, multiplied over the words
+          const [x0, y0, x1, y1] = m.rect;
+          let ops = `/GS0 gs ${col.join(" ")} ${m.kind === "Highlight" ? "rg" : "RG"}\n`;
+          for (const q of m.quads) {
+            const xs = [q[0], q[2], q[4], q[6]], ys = [q[1], q[3], q[5], q[7]];
+            const a0 = Math.min(...xs) - x0, b0 = Math.min(...ys) - y0, a1 = Math.max(...xs) - x0, b1 = Math.max(...ys) - y0;
+            if (m.kind === "Highlight") ops += `${a0.toFixed(2)} ${b0.toFixed(2)} ${(a1 - a0).toFixed(2)} ${(b1 - b0).toFixed(2)} re f\n`;
+            else {
+              const yy = m.kind === "StrikeOut" ? (b0 + b1) / 2 : b0 + (b1 - b0) * 0.08;
+              ops += `1 w ${a0.toFixed(2)} ${yy.toFixed(2)} m ${a1.toFixed(2)} ${yy.toFixed(2)} l S\n`;
+            }
+          }
+          const ap = ctx.stream(ops, { Type: "XObject", Subtype: "Form", BBox: [0, 0, +(x1 - x0).toFixed(2), +(y1 - y0).toFixed(2)],
+            Resources: { ExtGState: { GS0: { Type: "ExtGState", BM: "Multiply", CA: 1, ca: 1 } } } });
+          d.AP = { N: ctx.register(ap) };
+        }
+        delete d.RD;
+        const dict = ctx.obj(d);
+        dict.set(P.PDFName.of("P"), pagesL[m.page - 1].ref);
+        const ref = ctx.register(dict);
+        annotsOf(m.page).push(ref);
+        made.push([m, ref]);
+      }
+      const out = await pdf.save({ useObjectStreams: false, addDefaultPage: false, updateFieldAppearances: false });
+      let where = null;
+      if (actions.saveBack) where = await actions.saveBack(out, file.name);
+      if (!where && actions.save) where = await actions.save(new Blob([out], { type: "application/pdf" }), file.name, "PDF document", ".pdf", "application/pdf");
+      if (!where) return false;
+      // what's saved is now the PDF as it is: the marks point at their new places in it
+      bytes = out;
+      for (let i = marks.length - 1; i >= 0; i--) if (marks[i].deleted) marks.splice(i, 1);
+      for (const [m, ref] of made) { m.ref = `${ref.objectNumber}R${ref.generationNumber ? ref.generationNumber : ""}`; m.popup = null; }
+      for (const m of marks) m.changed = false;
+      setDirty(false);
+      say(typeof where === "string" ? `Saved the highlights and comments: ${where}` : "Saved the highlights and comments into the PDF.");
+      return true;
+    } catch (e) {
+      say("The highlights and comments couldn't be saved: " + ((e && e.message) || e));
+      return false;
+    } finally { saving = false; }
+  };
+  const onKeys = (e) => {
+    if (!box.isConnected) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "s" || e.key === "S") && box.closest("#reader, .pane.active")) {
+      if (!saveB) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (dirty) saveMarks();
+    }
+  };
+  document.addEventListener("keydown", onKeys, true);
+  // the marks of the first pages read now; the rest in the background (for the count, and the list)
+  (async () => { await allMarks(); })().catch(() => {});
+  // the saving library fetched now (and so kept for use offline), not first when Save is pressed
+  if (saveB) setTimeout(() => { import("../vendor/pdflib/pdf-lib.esm.min.js").catch(() => {}); }, 2500);
+
   // --- right-click (or press and hold) on a page: the picture there, or the page
   let menu = null;
   const closeMenu = () => { if (menu) { menu.remove(); menu = null; } };
   const onMenu = async (e) => {
     const s = e.target.closest && e.target.closest(".pdfpage");
     if (!s || !box.contains(s)) return;
-    const sel = window.getSelection && String(window.getSelection());
-    if (sel && sel.trim()) return;        // (words selected: the browser's own menu, to copy them)
     e.preventDefault();
     closeMenu();
     const k = +s.dataset.n, r = s.getBoundingClientRect();
-    const pic = await pictureAt(k, e.clientX - r.left, e.clientY - r.top);
+    const selNow = selectionOnPages();
+    const onMark = selNow ? null : markAt(k, e.clientX, e.clientY);
+    const pic = selNow || onMark ? null : await pictureAt(k, e.clientX - r.left, e.clientY - r.top);
     menu = document.createElement("div");
     menu.className = "pdfmenu";
     const item = (label, fn) => {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = label;
+      b.onmousedown = (ev) => ev.preventDefault();
       b.onclick = () => { closeMenu(); fn(); };
       menu.appendChild(b);
+      return b;
     };
+    if (selNow) {
+      // words selected: highlight them (in a colour), comment on them, copy them
+      const row = document.createElement("div");
+      row.className = "pdfmenucolours";
+      for (const name of Object.keys(COLOURS)) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "pdfsw";
+        b.title = "Highlight in " + name;
+        b.style.background = `rgb(${COLOURS[name]})`;
+        b.onmousedown = (ev) => ev.preventDefault();
+        b.onclick = () => { closeMenu(); hlColour = name; hlSw.style.background = `rgb(${COLOURS[name]})`; highlightSelection(name); };
+        row.appendChild(b);
+      }
+      item("Highlight", () => highlightSelection(hlColour));
+      menu.appendChild(row);
+      item("Comment…", () => commentSelection());
+      item("Underline", () => highlightSelection(hlColour, "Underline"));
+      item("Strike Through", () => highlightSelection(hlColour, "StrikeOut"));
+      item("Copy", async () => { const t = String(window.getSelection()); try { await navigator.clipboard.writeText(t); } catch (er) { document.execCommand("copy"); } });
+    } else if (onMark) {
+      item(onMark.contents ? "Edit Comment…" : (onMark.kind === "Text" ? "Edit Note…" : "Comment…"), () => editMark(onMark));
+      if (onMark.kind !== "Text") {
+        const row = document.createElement("div");
+        row.className = "pdfmenucolours";
+        for (const name of Object.keys(COLOURS)) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "pdfsw";
+          b.title = "Make it " + name;
+          b.style.background = `rgb(${COLOURS[name]})`;
+          b.onclick = () => { closeMenu(); recolour(onMark, name); };
+          row.appendChild(b);
+        }
+        menu.appendChild(row);
+      }
+      item(onMark.kind === "Text" ? "Remove Note" : "Remove Highlight", () => removeMark(onMark));
+    }
     if (pic) item("Save Picture As…", () => savePicture(k, pic));
+    if (!selNow && !onMark) {
+      const [W, H] = sizes[k] || [baseVp.width, baseVp.height];
+      const f = W / r.width, px = (e.clientX - r.left) * f, py = H - (e.clientY - r.top) * f;
+      item("Add a Note Here…", () => placeNote(k, px, py));
+    }
+    if (selNow || onMark) { document.body.appendChild(menu); place(menu, e); return; }
     item("Save This Page as a Picture…", async () => { const f = await askFormat("Save This Page as a Picture", `Page ${k}, as you see it.`); if (f) savePages("page", f, 150, k); });
     item("Pictures…", () => picturesDialog());
     document.body.appendChild(menu);
-    const mw = menu.offsetWidth, mh = menu.offsetHeight;
-    menu.style.left = Math.min(e.clientX, innerWidth - mw - 4) + "px";
-    menu.style.top = Math.min(e.clientY, innerHeight - mh - 4) + "px";
+    place(menu, e);
+  };
+  const place = (m, e) => {
+    const mw = m.offsetWidth, mh = m.offsetHeight;
+    m.style.left = Math.max(4, Math.min(e.clientX, innerWidth - mw - 4)) + "px";
+    m.style.top = Math.max(4, Math.min(e.clientY, innerHeight - mh - 4)) + "px";
   };
   box.addEventListener("contextmenu", onMenu);
   const away = (e) => { if (menu && !menu.contains(e.target)) closeMenu(); };
@@ -585,12 +1079,15 @@ export async function showPdf(box, file, actions = {}) {
     get garbled() { return isGarbled; },
     get found() { return found.length; },
     find, goTo, pageNow, pictureAt, picturesOn, savePicture, savePages,
+    get dirty() { return dirty; }, get marks() { return live(); }, saveMarks, allMarks, highlightSelection, commentSelection,
+    placeNote, editMark, removeMark, recolour, toggleSide, get bytes() { return bytes; },
     focusFind() { findIn.focus(); findIn.select(); },
     drawnAll() { return [...near].every((k) => drawn.has(k) && layers.has(k) && layers.get(k).scale === drawn.get(k)); },
     destroy() {
       io.disconnect(); ro.disconnect(); closeMenu();
       document.removeEventListener("pointerdown", away, true);
       document.removeEventListener("keydown", esc, true);
+      document.removeEventListener("keydown", onKeys, true);
       (sc0 === document.scrollingElement ? window : sc0).removeEventListener("scroll", onScroll);
       try { doc.destroy(); } catch (e) { /* gone */ }
       box.textContent = ""; box.classList.remove("pdfview");

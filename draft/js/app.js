@@ -1,16 +1,16 @@
 // Ross Note for the tablet: the RossNotes folder (kept in step with the laptop
 // by a sync app such as Drivesync), read and written in place.
-import * as md from "./md.js?v=1.9.22-d1.19.0";
-import * as ed from "./editor.js?v=1.9.22-d1.19.0";
-import { Store, PICTURES } from "./store.js?v=1.9.22-d1.19.0";
-import * as spell from "./spell.js?v=1.9.22-d1.19.0";
-import * as TY from "./typing.js?v=1.9.22-d1.19.0";
-import { ProjectStore, DocxStore, MdFileStore, RtfStore, findProjectFiles, findProjects, FLAG_COLOURS, alsoScrivener } from "./project.js?v=1.9.22-d1.19.0";
+import * as md from "./md.js?v=1.9.22-d1.19.1";
+import * as ed from "./editor.js?v=1.9.22-d1.19.1";
+import { Store, PICTURES } from "./store.js?v=1.9.22-d1.19.1";
+import * as spell from "./spell.js?v=1.9.22-d1.19.1";
+import * as TY from "./typing.js?v=1.9.22-d1.19.1";
+import { ProjectStore, DocxStore, MdFileStore, RtfStore, findProjectFiles, findProjects, FLAG_COLOURS, alsoScrivener } from "./project.js?v=1.9.22-d1.19.1";
 
 if (ED.project) alsoScrivener();
 md.setTables(!!ED.project);       // RossDraft 1.8.0: tables shown and edited as Ross Writer's
 export const VERSION = "1.9.22";
-import { ED } from "./edition.js?v=1.9.22-d1.19.0";
+import { ED } from "./edition.js?v=1.9.22-d1.19.1";
 // The version shown: RossDraft has its own number (built on V9 VERSION).
 const SHOWN = ED.version ? ED.version + " · V9 " + VERSION : VERSION;
 export const EDITION = ED.short;   // V9 or RossDraft (js/edition.js); V9 was V7-full until 1.9.2
@@ -704,7 +704,7 @@ function renderDraftHead() {
 // Its settings are the project's (the .rwproj's "compile", shared with Ross Writer); the book is saved into
 // the project's folder as "<title> (compiled).<ext>" (PDF: the print view's "Save as PDF").
 let CM = null;
-async function compileModule() { return CM || (CM = await import("./compile.js?v=1.9.22-d1.19.0")); }
+async function compileModule() { return CM || (CM = await import("./compile.js?v=1.9.22-d1.19.1")); }
 function projectTitle() { return draftOn() ? (S.store.data.title || String(S.store.fileName || "Book").replace(/\.rwproj$/i, "")) : ""; }
 const WORD_FONT = { literata: "Literata", classic: "Cambria", garamond: "EB Garamond", lora: "Lora", sourceserif: "Source Serif 4",
   inter: "Inter", courier: "Courier Prime" };
@@ -831,18 +831,18 @@ async function compileBook(kind, chosen, o) {
       for (const e of chosen) { const sc = S.store.scenes && S.store.scenes.get(e.raw.id); if (sc && sc.files && !sc.readOnly) { tpl = sc; break; } }
       if (!tpl) tpl = await S.store.findTemplate();
       if (tpl && tpl.files) {
-        const { patchDocx } = await import("./wordpatch.js?v=1.9.22-d1.19.0");
+        const { patchDocx } = await import("./wordpatch.js?v=1.9.22-d1.19.1");
         return patchDocx(tpl.files, tpl.lines, tpl.sigs, lines, bytes, notes, true);
       }
       return W.writeDocx(lines, bytes, title, "Cambria", { notes, footer: "page", titlePage: !!o.title_page });
     }, { after: 0 });
     if (o.comments && entries.some((e) => e.comments.length)) {
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.19.0");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.19.1");
       blob = await busy("Putting the comments in…", async () => exportComments(await blob.arrayBuffer(),
         entries.map((e) => ({ title: e.title, comments: e.comments }))), { after: 0 });
     }
   } else if (kind === "rtf") {
-    const R = await import("./rtf.js?v=1.9.22-d1.19.0");
+    const R = await import("./rtf.js?v=1.9.22-d1.19.1");
     ext = "rtf";
     const out = await busy("Making the RTF document…", () => {
       if (o.layout === "manuscript") return R.writeRtf(lines, { notes, title, pictureBytes: bytes, indent: 720, headingsPlain: true,
@@ -1657,7 +1657,7 @@ async function openProject(handle, file, made = null, fileHandle = null) {
   else if (/\.scrivx$/i.test(file)) {
     // RossDraft 1.3: a Scrivener project, opened and saved in place (scriv.js)
     if (!ED.project) { dialog("Open a Project", "Scrivener projects open in RossDraft."); return; }
-    const SV = await import("./scriv.js?v=1.9.22-d1.19.0");
+    const SV = await import("./scriv.js?v=1.9.22-d1.19.1");
     st = new SV.ScrivStore(handle, file);
     const locks = await st.findLocks();
     if (locks.length) {
@@ -1781,7 +1781,7 @@ async function chooseDocInFolder() {
 }
 
 async function openDocFile(fh, ask = false) {
-  if (/\.pdf$/i.test(fh.name)) return openPdfReader(await fh.getFile());     // (1.19.0)
+  if (/\.pdf$/i.test(fh.name)) return openPdfReader(await fh.getFile(), fh.createWritable ? fh : null);     // (1.19.0)
   if (!DOC_RE.test(fh.name)) {
     dialog("Open a Word Document or Note", `“${fh.name}” isn't ${DOC_WHAT}. ` +
       "Older .doc files: save them as .docx in Word or LibreOffice first.");
@@ -1790,7 +1790,7 @@ async function openDocFile(fh, ask = false) {
   // RossDraft 1.5: an e-book, opened to read (epub.js)
   if (/\.epub$/i.test(fh.name)) {
     if (ask) { try { if (fh.requestPermission) await fh.requestPermission({ mode: "read" }); } catch (e) { /* read as it may */ } }
-    const EP = await import("./epub.js?v=1.9.22-d1.19.0");
+    const EP = await import("./epub.js?v=1.9.22-d1.19.1");
     const st = new EP.EpubStore(fh);
     const r = await openProject(null, fh.name, st, fh);
     if (S.store === st) await bookOpened(st, fh);      // (1.10.0) its highlights, comments, bookmarks, your place
@@ -1814,7 +1814,7 @@ async function openDocFile(fh, ask = false) {
 async function openRtfFile(fh, ro) {
   let got = null;
   try {
-    const R = await import("./rtf.js?v=1.9.22-d1.19.0");
+    const R = await import("./rtf.js?v=1.9.22-d1.19.1");
     got = R.readRtf(new Uint8Array(await (await fh.getFile()).arrayBuffer()));
   } catch (e) { got = null; }
   if (!got || !got.comments || !got.comments.length) return openMdFile(fh, ro, "rtf");
@@ -1855,7 +1855,7 @@ async function rtfToWord(got, base, dir) {
   let blob = await W.writeDocx(lines, async () => null, base, (got.look && got.look.font) || "Cambria", {});
   const first = lines.find((ln) => ln.runs.some((r) => (r.t || "").trim()));
   const title = first ? first.runs.map((r) => r.t || "").join("") : "";
-  const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.19.0");
+  const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.19.1");
   blob = await exportComments(await blob.arrayBuffer(), [{ title, comments: got.comments }]);
   const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   let h = null;
@@ -2753,6 +2753,8 @@ function showText(text, pane = A) {
 
 // RossDraft 1.4: a PDF entry (research) shown in the page's place (research.js), read-only
 async function showPdfIn(pane) {
+  // (1.19.1: a research PDF's highlights and comments saved into it on leaving it, as a note is saved)
+  if (pane.pdfv && pane.pdfv.dirty) { try { await pane.pdfv.saveMarks(); } catch (e) { /* said */ } }
   if (pane.pdfv) { try { pane.pdfv.destroy(); } catch (e) { /* gone */ } pane.pdfv = null; }
   if (pane.pdfbox) pane.pdfbox.hidden = true;
   pane.page.hidden = false;
@@ -2768,8 +2770,9 @@ async function showPdfIn(pane) {
   pane.pdfbox.hidden = false;
   pane.page.hidden = true;
   try {
-    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.19.0"), { after: 400 });
-    const v = await R.showPdf(pane.pdfbox, f, { share: sharePdf, save: saveFile, ask, toast });
+    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.19.1"), { after: 400 });
+    const v = await R.showPdf(pane.pdfbox, f, { share: sharePdf, save: saveFile, ask, toast, author: pdfAuthor,
+      saveBack: S.store.writePdf ? async (bytes) => { await S.store.writePdf(n, bytes); return n.title(); } : null });
     if (pane.note !== n) { v.destroy(); return; }
     pane.pdfv = v;
   } catch (e) {
@@ -2792,7 +2795,7 @@ async function choosePdf() {
       if (e && e.name === "AbortError") return;
       fh = null;
     } finally { pickEnd(); }
-    if (fh) { await openPdfReader(await fh.getFile()); return; }
+    if (fh) { await openPdfReader(await fh.getFile(), fh); return; }
   }
   $("file-pdf").click();
 }
@@ -2805,21 +2808,23 @@ $("file-pdf").addEventListener("change", async (e) => {
   if (f) await openPdfReader(f);
 });
 
-async function openPdfReader(file) {
+async function openPdfReader(file, handle = null) {
   if (!/\.pdf$/i.test(file.name || "") && file.type !== "application/pdf") {
     dialog("Open a PDF to Read", `“${file.name}” isn't a PDF.`);
     return null;
   }
   try { await flushSave(); } catch (e) { /* saved as it may */ }
-  closeReader();
+  if (!(await closeReader())) return null;
   const box = document.createElement("div");
   $("reader").querySelector(".pdfscroll").appendChild(box);
   document.body.classList.add("reading");
   $("reader").hidden = false;
   try {
-    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.19.0"), { after: 400 });
-    reader = await R.showPdf(box, file, { share: sharePdf, save: saveFile, ask, toast, close: closeReader });
+    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.19.1"), { after: 400 });
+    reader = await R.showPdf(box, file, { share: sharePdf, save: saveFile, ask, toast, close: closeReader,
+      author: pdfAuthor, saveBack: handle ? (bytes) => writeBack(handle, bytes) : null });
     reader.file = file;
+    reader.handle = handle;
     diag("pdf", `opened ${file.name}: ${reader.doc.numPages} pages`);
     return reader;
   } catch (e) {
@@ -2828,17 +2833,50 @@ async function openPdfReader(file) {
     return null;
   }
 }
-function closeReader() {
+// 1.19.1: highlights or comments not yet saved: asked first. Returns false if Cancel.
+async function closeReader() {
+  if (reader && reader.dirty) {
+    const v = await ask("Highlights and comments", askText(`Save the highlights and comments in “${reader.file.name}”?`),
+      [["Save", "save", true], ["Don't Save", "drop"]]);
+    if (!v) return false;
+    if (v === "save" && !(await reader.saveMarks())) return false;
+  }
   if (reader) { try { reader.destroy(); } catch (e) { /* gone */ } reader = null; }
   $("reader").querySelector(".pdfscroll").textContent = "";
   $("reader").hidden = true;
   document.body.classList.remove("reading");
+  return true;
 }
+// whose highlights and comments they are: the name you're asked for once (as for comments in your notes)
+async function pdfAuthor() {
+  try { const a = await askAuthor(); return (a && a.author) || ""; } catch (e) { return ""; }
+}
+// a PDF opened from a file this browser may write to: saved back into it (asked once, as Chrome asks)
+async function writeBack(h, bytes) {
+  try {
+    if (h.queryPermission && (await h.queryPermission({ mode: "readwrite" })) !== "granted") {
+      if (!h.requestPermission || (await h.requestPermission({ mode: "readwrite" })) !== "granted") return null;
+    }
+    const w = await h.createWritable();
+    await w.write(bytes);
+    await w.close();
+    return h.name;
+  } catch (e) {
+    diag("pdf", "couldn't write back: " + ((e && e.message) || e));
+    return null;            // (then a copy is offered)
+  }
+}
+window.addEventListener("beforeunload", (e) => {
+  if ((reader && reader.dirty) || P.some((p) => p && p.pdfv && p.pdfv.dirty)) { e.preventDefault(); e.returnValue = ""; }
+});
 // the bar's buttons (New, Open, Save, Undo, Writing / Page…) are the notes': pressed while reading, the PDF is put away first
 for (const id of ["rwbar", "toolbar"]) {
   const el = $(id);
   if (el) el.addEventListener("click", (e) => {
-    if (reader && e.target.closest("button, select") && !e.target.closest("#rw-cmd, #b-dark")) closeReader();
+    if (reader && e.target.closest("button, select") && !e.target.closest("#rw-cmd, #b-dark")) {
+      if (reader.dirty) { e.preventDefault(); e.stopImmediatePropagation(); closeReader(); return; }   // (asked first; then press it again)
+      closeReader();
+    }
   }, true);
 }
 // while a PDF is being read: Ctrl+F finds in it; keys that would change the (hidden) note do nothing
@@ -2846,6 +2884,11 @@ document.addEventListener("keydown", (e) => {
   if (!reader || $("reader").hidden || !$("dialog").hidden) return;
   const c = e.ctrlKey || e.metaKey;
   if (c && !e.altKey && (e.key === "f" || e.key === "F" || e.code === "KeyF")) { e.preventDefault(); e.stopImmediatePropagation(); reader.focusFind(); return; }
+  if (c && !e.altKey && !e.shiftKey && (e.key === "s" || e.key === "S" || e.code === "KeyS")) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (reader.dirty) reader.saveMarks();                     // (1.19.1: the PDF's highlights and comments)
+    return;
+  }
   if (c && !e.altKey && !e.shiftKey && /^(c|a|p|k|o)$/i.test(e.key)) {
     if (/^a$/i.test(e.key) && !(document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName))) e.preventDefault();
     if (/^[ck]$/i.test(e.key) || /^o$/i.test(e.key)) return;    // copy, the command list, Open: as ever
@@ -2870,7 +2913,7 @@ async function exportProject() {
   if (!draftOn()) { toast("Export Project is for a Ross Writer or Scrivener project: open one first."); return; }
   if (!window.showDirectoryPicker) { dialog("Export Project", "This browser can't make folders on this device."); return; }
   await flushSave();
-  const X = await import("./export.js?v=1.9.22-d1.19.0");
+  const X = await import("./export.js?v=1.9.22-d1.19.1");
   const scr = !!(S.store.isScriv || S.store.isEpub);
   const box = document.createElement("div");
   box.className = "choose";
@@ -2898,7 +2941,7 @@ async function exportProject() {
   return exportProjectTo(kind, where);
 }
 async function exportProjectTo(kind, where) {
-  const X = await import("./export.js?v=1.9.22-d1.19.0");
+  const X = await import("./export.js?v=1.9.22-d1.19.1");
   let got;
   try {
     got = await busy("Exporting…", (say) => queue(async () => {
@@ -4939,7 +4982,7 @@ function fillMenu(m, items, sub) {
     } else {
       if (!sub) b.addEventListener("mouseenter", hideSubmenu);
       if (sub) b.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") { e.preventDefault(); const o = $("menu").querySelector("button.has-sub.open"); hideSubmenu(); if (o) o.focus(); } });
-      b.onclick = () => { hideMenu(); if (reader && !it.reader) closeReader(); it.fn(); };
+      b.onclick = async () => { hideMenu(); if (reader && !it.reader && !(await closeReader())) return; it.fn(); };
     }
     m.appendChild(b);
   }
@@ -5625,7 +5668,7 @@ function hideToast() { $("toast").hidden = true; }
 
 // ------------------------------------------------------------------ Word in; Word, PDF and Markdown out
 let wordio = null;
-async function wordModule() { return wordio || (wordio = await import("./wordio.js?v=1.9.22-d1.19.0")); }
+async function wordModule() { return wordio || (wordio = await import("./wordio.js?v=1.9.22-d1.19.1")); }
 
 $("file-docx").addEventListener("change", async (e) => {
   if (S.newProjectWord && e.target.files[0] && S.store && S.store.isProject) {
@@ -5773,7 +5816,7 @@ async function importNoble(dir = null) {
 }
 
 async function importNobleNow(dir, say) {
-  const NB = await import("./notebooks.js?v=1.9.22-d1.19.0");
+  const NB = await import("./notebooks.js?v=1.9.22-d1.19.1");
   let got;
   try { got = await NB.readNobleFolder(dir, (k) => say(`Reading “${dir.name}”: ${k} notes…`)); } catch (e) {
     dialog("Import a NobleNote Folder", "Couldn't read that folder: " + (e.message || e));
@@ -5845,7 +5888,7 @@ async function importNotebook(file) {
 
 async function importNotebookNow(file, say) {
   await flushSave();
-  const NB = await import("./notebooks.js?v=1.9.22-d1.19.0");
+  const NB = await import("./notebooks.js?v=1.9.22-d1.19.1");
   const W = await wordModule();
   say("Reading " + file.name + "…");
   await breathe();
@@ -6049,7 +6092,7 @@ async function newProject(opts = null) {
 }
 
 async function newScrivener(where, title, start, opts) {
-  const SV = await import("./scriv.js?v=1.9.22-d1.19.0");
+  const SV = await import("./scriv.js?v=1.9.22-d1.19.1");
   let made;
   try { made = await busy(`Making “${title}”…`, () => SV.makeScrivener(where, title), { after: 0 }); } catch (e) {
     dialog("New Scrivener Project", `Couldn't make the project in “${where.name}”.\n\n${(e && e.message) || e}`);
@@ -6086,7 +6129,7 @@ async function newScrivener(where, title, start, opts) {
 
 // RossDraft keeps a zip of a Scrivener project before its first save each visit (the last 10): one saved out
 async function scrivBackups() {
-  const SV = await import("./scriv.js?v=1.9.22-d1.19.0");
+  const SV = await import("./scriv.js?v=1.9.22-d1.19.1");
   const list = await SV.listBackups();
   if (!list.length) { dialog("Scrivener Backups", "None yet. Before RossDraft first saves into a Scrivener project each time you open it, it keeps a zip of the whole project here (the last 10)."); return; }
   const box = document.createElement("div");
@@ -6125,7 +6168,7 @@ async function importProject(dir = null, opts = null) {
   await flushSave();
   dir = dir || await chooseProjectFolder();
   if (!dir) return null;
-  const RW = await busy("Looking in “" + dir.name + "”…", () => import("./rwimport.js?v=1.9.22-d1.19.0"), { after: 0 });
+  const RW = await busy("Looking in “" + dir.name + "”…", () => import("./rwimport.js?v=1.9.22-d1.19.1"), { after: 0 });
   let names;
   try { names = await busy("Looking in “" + dir.name + "”…", () => RW.projectFiles(dir), { after: 0 }); } catch (e) {
     dialog("Import a Ross Writer Project", "Couldn't look in that folder: " + (e.message || e));
@@ -6440,7 +6483,7 @@ async function wordBlob(notes, pages, name, parts = null) {
 // old ones included. An RTF document that's open keeps its own font, size and page.
 async function rtfBlob(notes, pages, name, parts = null) {
   parts = parts || await joinedParts(notes, []);
-  const R = await import("./rtf.js?v=1.9.22-d1.19.0");
+  const R = await import("./rtf.js?v=1.9.22-d1.19.1");
   const { lines, notes: fnotes } = await exportLines(notes, pages, parts);
   const bytes = async (img) => {
     try { return new Uint8Array(await (await S.store.pictureFile(img.target)).arrayBuffer()); } catch (e) {
@@ -6532,7 +6575,7 @@ async function exportNotes(kind) {
     let blob = await busy("Making the Word document…", () => wordBlob(notes, pages, name, parts), { after: 0 });
     if (withComments) {
       // the comments into it, each on its words in its note's part (wordpatch.exportComments)
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.19.0");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.19.1");
       blob = await busy("Putting the comments in…", async () => exportComments(await blob.arrayBuffer(),
         notes.map((x) => ({ title: x.title(), comments: x.comments || [] }))), { after: 0 });
     }
@@ -7975,7 +8018,7 @@ function commandPalette() {
       if (it.off || /Find or Do Anything/.test(it.label)) continue;
       const label = (section ? section + ": " : "") + it.label.replace(/…$/, "");
       cmds.push({ label, hint: NAMES[m] + (it.on ? " · on" : ""), keys: it.keys || "", kind: "cmd",
-        go: it.reader ? it.fn : (...a) => { if (reader) closeReader(); return it.fn(...a); } });
+        go: it.reader ? it.fn : async (...a) => { if (reader && !(await closeReader())) return; return it.fn(...a); } });
     }
   }
   const heads = [...page.children].filter((d) => /^h[1-6]$/.test(d.dataset.kind || "") && ed.lineText(d).split(md.OBJ).join("").trim());
@@ -8597,7 +8640,7 @@ async function saveAsBlob(st, n, name, ext) {
     }
     let blob = await wordBlob([n], false, name, parts);
     if (n.comments && n.comments.length) {
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.19.0");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.19.1");
       blob = await exportComments(await blob.arrayBuffer(), [{ title: n.title(), comments: n.comments }]);
     }
     return blob;
@@ -9163,7 +9206,7 @@ let casingMod = null;
 async function changeCase(mode) {
   const p = A, pg = p.page;
   if (!p.note || pg.contentEditable === "false") return;
-  const C = casingMod || (casingMod = await import("./casing.js?v=1.9.22-d1.19.0"));
+  const C = casingMod || (casingMod = await import("./casing.js?v=1.9.22-d1.19.1"));
   const sel = getSelection();
   if (!sel.rangeCount || !pg.contains(sel.anchorNode)) return;
   let r = sel.getRangeAt(0).cloneRange();
