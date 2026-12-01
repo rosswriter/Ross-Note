@@ -119,6 +119,8 @@ export async function showPdf(box, file, actions = {}) {
   const listB = btn("Comments", "The highlights and comments in this PDF, beside the pages", () => toggleSide());
   const saveB = (actions.saveBack || actions.save) ? btn("Save", "Save the highlights and comments into the PDF (Ctrl+S)", () => saveMarks(), "pdfsave") : null;
   if (saveB) saveB.disabled = true;
+  // 1.20.0: the PDF presented, a page filling the screen, with drawing over it
+  btn("Present", "Present it, a page at a time filling the screen, and draw over it (lines, arrows, boxes, circles, highlighter)", () => presentNow(), "pdfpresent");
   if (actions.share) btn(navigator.canShare && navigator.canShare({ files: [file] }) ? "Share…" : "Save a Copy…", "Open it in another app, or keep a copy", () => actions.share(file));
   if (actions.close) btn("Close", "Close the PDF", () => actions.close(), "pdfclose");
 
@@ -190,13 +192,70 @@ export async function showPdf(box, file, actions = {}) {
     const layer = new L.TextLayer({ textContentSource: await textOf(k), container: div, viewport: page.getViewport({ scale: sc }) });
     try { await layer.render(); } catch (e) { return had; }
     if (drawn.get(k) !== sc) return had;
-    if (had) had.div.remove();
+    // 1.19.2: the end of the page's words: moved beside the edge of a selection as it's dragged (below), so a finger
+    // or the mouse in the space between lines or words doesn't stretch the selection to the page's start or end
+    const end = document.createElement("div");
+    end.className = "endOfContent";
+    div.append(end);
+    div.addEventListener("pointerdown", () => div.classList.add("selecting"));
+    div.addEventListener("copy", (ev) => {
+      ev.clipboardData.setData("text/plain", String(document.getSelection()).normalize("NFKC").replace(/\u0000/g, ""));
+      ev.preventDefault();
+    });
+    ends.set(div, end);
+    if (had) { ends.delete(had.div); had.div.remove(); }
     s.appendChild(div);
     const got = { scale: sc, layer, div };
     layers.set(k, got);
     markFound(k);
     return got;
   };
+  // --- 1.19.2: selecting by touch (and mouse): as PDF.js's own viewer does it
+  const ends = new Map();              // text layer -> its end-of-content marker
+  const resetEnd = (end, lay) => { lay.append(end); end.style.width = ""; end.style.height = ""; end.style.userSelect = ""; lay.classList.remove("selecting"); };
+  let pointerDown = false, prevRange = null;
+  const onPDown = () => { pointerDown = true; };
+  const onPUp = () => { pointerDown = false; ends.forEach(resetEnd); prevRange = null; };
+  const onSelChange = () => {
+    if (!box.isConnected) return;
+    const sel = document.getSelection();
+    if (!sel || sel.rangeCount === 0) { ends.forEach(resetEnd); prevRange = null; return; }
+    const active = new Set();
+    for (let i = 0; i < sel.rangeCount; i++) {
+      const range = sel.getRangeAt(i);
+      for (const lay of ends.keys()) if (!active.has(lay) && range.intersectsNode(lay)) active.add(lay);
+    }
+    for (const [lay, end] of ends) { if (active.has(lay)) lay.classList.add("selecting"); else resetEnd(end, lay); }
+    if (!active.size) { prevRange = null; return; }
+    const range = sel.getRangeAt(0);
+    const modifyStart = prevRange && (range.compareBoundaryPoints(Range.END_TO_END, prevRange) === 0 ||
+      range.compareBoundaryPoints(Range.START_TO_END, prevRange) === 0);
+    let anchor = modifyStart ? range.startContainer : range.endContainer;
+    if (anchor.nodeType === Node.TEXT_NODE) anchor = anchor.parentNode;
+    if (!modifyStart && range.endOffset === 0) {
+      try {
+        do { while (!anchor.previousSibling) anchor = anchor.parentNode; anchor = anchor.previousSibling; } while (!anchor.childNodes.length);
+      } catch (e) { prevRange = range.cloneRange(); return; }
+    }
+    const lay = anchor.parentElement && anchor.parentElement.closest(".textLayer");
+    const end = lay && ends.get(lay);
+    if (end && anchor.parentElement) {
+      end.style.width = lay.style.width;
+      end.style.height = lay.style.height;
+      end.style.userSelect = "text";
+      anchor.parentElement.insertBefore(end, modifyStart ? anchor : anchor.nextSibling);
+    }
+    prevRange = range.cloneRange();
+  };
+  const onBlur = () => { pointerDown = false; ends.forEach(resetEnd); };
+  const onKeyUp = () => { if (!pointerDown) ends.forEach(resetEnd); };
+  document.addEventListener("pointerdown", onPDown);
+  document.addEventListener("pointerup", onPUp);
+  document.addEventListener("pointercancel", onPUp);
+  window.addEventListener("blur", onBlur);
+  document.addEventListener("keyup", onKeyUp);
+  document.addEventListener("selectionchange", onSelChange);
+
   const near = new Set();
   const io = new IntersectionObserver((es) => {
     for (const e of es) {
@@ -684,13 +743,37 @@ export async function showPdf(box, file, actions = {}) {
 
   // the words selected on the pages: for each page, its lines as PDF boxes, and the words
   let lastSel = null;
+  const isWordChar = (c) => !!c && /[\p{L}\p{N}’'\-]/u.test(c);
+  // the selection with its ends taken out to whole words (within the text layer): a word half-selected by a finger
+  // is highlighted whole
+  const wholeWords = (range) => {
+    const r = range.cloneRange();
+    const inLayer = (n) => n && (n.nodeType === Node.TEXT_NODE ? n.parentElement : n) && (n.nodeType === Node.TEXT_NODE ? n.parentElement : n).closest(".textLayer");
+    let n = r.startContainer, o = r.startOffset;
+    if (n.nodeType === Node.TEXT_NODE && inLayer(n)) {
+      while (o > 0 && isWordChar(n.data[o - 1]) && isWordChar(n.data[o])) o--;
+      r.setStart(n, o);
+    }
+    n = r.endContainer; o = r.endOffset;
+    if (n.nodeType === Node.TEXT_NODE && inLayer(n)) {
+      while (o < n.data.length && isWordChar(n.data[o]) && isWordChar(n.data[o - 1])) o++;
+      r.setEnd(n, o);
+    }
+    // spaces at the ends left out
+    if (r.startContainer.nodeType === Node.TEXT_NODE) { let a = r.startOffset; const d = r.startContainer.data; while (a < d.length && /\s/.test(d[a])) a++; if (a <= d.length && !(r.startContainer === r.endContainer && a > r.endOffset)) r.setStart(r.startContainer, a); }
+    if (r.endContainer.nodeType === Node.TEXT_NODE) { let b = r.endOffset; const d = r.endContainer.data; while (b > 0 && /\s/.test(d[b - 1])) b--; if (!(r.startContainer === r.endContainer && b < r.startOffset)) r.setEnd(r.endContainer, b); }
+    return r;
+  };
   const selectionOnPages = () => {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-    const range = sel.getRangeAt(0);
+    const range = wholeWords(sel.getRangeAt(0));
     const byPage = new Map();
+    const marker = [...ends.values()].map((e) => e.getBoundingClientRect());
     for (const r of range.getClientRects()) {
       if (r.width < 1 || r.height < 1) continue;
+      if (marker.some((m) => Math.abs(m.left - r.left) < 1 && Math.abs(m.top - r.top) < 1 && Math.abs(m.width - r.width) < 1)) continue;
+      if (r.height > 120) continue;                      // (not a line of words)
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       const s = slots.find((x) => { const b = x.getBoundingClientRect(); return cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom; });
       if (!s) continue;
@@ -715,7 +798,7 @@ export async function showPdf(box, file, actions = {}) {
       lines.sort((p_, q_) => q_[3] - p_[3]);
       out.push({ page: k, quads: lines.map(([x0, y0, x1, y1]) => [x0, y1, x1, y1, x0, y0, x1, y0]) });
     }
-    return { pages: out, text: String(sel).replace(/\s+/g, " ").trim() };
+    return { pages: out, text: range.toString().replace(/\s+/g, " ").trim() };
   };
   document.addEventListener("selectionchange", function onSel() {
     if (!box.isConnected) { document.removeEventListener("selectionchange", onSel); return; }
@@ -861,6 +944,16 @@ export async function showPdf(box, file, actions = {}) {
     const list = live().sort((a, b) => a.page - b.page || (b.rect[3] - a.rect[3]) || a.rect[0] - b.rect[0]);
     h.textContent = list.length ? `${list.length} highlight${list.length === 1 ? "" : "s"} and comment${list.length === 1 ? "" : "s"}` : "No highlights or comments yet. Select words, then Highlight or Comment…";
     side.appendChild(h);
+    if (list.length && actions.wordDoc) {
+      // 1.19.2: as Ross Writer's PDF window: them all in a Word document, each with its page
+      const xb = document.createElement("button");
+      xb.type = "button";
+      xb.className = "pdfsideexport";
+      xb.textContent = "Save Them as a Word Document…";
+      xb.title = "Every highlight, comment and note, with its page, in a Word document";
+      xb.onclick = () => exportMarks();
+      side.appendChild(xb);
+    }
     for (const m of list) {
       const it = document.createElement("div");
       it.className = "pdfsideitem";
@@ -883,6 +976,39 @@ export async function showPdf(box, file, actions = {}) {
       it.onclick = () => showMark(m);
       side.appendChild(it);
     }
+  };
+  // 1.19.2: every highlight, comment and note, in page order, as paragraphs for a Word document (the app writes it)
+  const COLOUR_NAMES = { yellow: COLOURS.yellow, green: COLOURS.green, cyan: COLOURS.blue, magenta: COLOURS.pink };
+  const colourName = (c) => {
+    let best = "yellow", bd = 1e9;
+    for (const [n, v] of Object.entries(COLOUR_NAMES)) { const d = (v[0] - c[0]) ** 2 + (v[1] - c[1]) ** 2 + (v[2] - c[2]) ** 2; if (d < bd) { bd = d; best = n; } }
+    return best;
+  };
+  const marksLines = async () => {
+    await allMarks();
+    const list = live().sort((a, b) => a.page - b.page || (b.rect[3] - a.rect[3]) || a.rect[0] - b.rect[0]);
+    const P_ = (runs, kind = null) => ({ kind, depth: 1, code: false, align: null, runs });
+    const run = (t, f = []) => ({ t, f: new Set(f) });
+    const lines = [P_([run(base)], "h1"),
+      P_([run(`Highlights and comments, ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.`, ["i"])])];
+    let pageNo = 0;
+    for (const m of list) {
+      if (m.page !== pageNo) { pageNo = m.page; lines.push(P_([run(`Page ${m.page}`)], "h2")); }
+      if (m.kind === "Text") {
+        lines.push(P_([run("Note" + (m.author ? " (" + m.author + ")" : "") + ": ", ["b"]), run((m.contents || "").replace(/\n/g, " "))]));
+        continue;
+      }
+      const cn = colourName(m.colour);
+      const f = m.kind === "Highlight" ? ["h", ...(cn !== "yellow" ? ["hc:" + cn] : [])] : m.kind === "StrikeOut" ? ["s"] : ["u"];
+      if (m.text) lines.push(P_([run("“" + m.text + "”", f)], "quote"));
+      if (m.contents) lines.push(P_([run("Comment" + (m.author ? " (" + m.author + ")" : "") + ": ", ["b"]), run(m.contents.replace(/\n/g, " "))]));
+    }
+    return { lines, count: list.length };
+  };
+  const exportMarks = async () => {
+    const { lines, count } = await marksLines();
+    if (!count) { say("There are no highlights or comments in this PDF yet."); return null; }
+    return actions.wordDoc ? actions.wordDoc(lines, base + " - highlights and comments") : null;
   };
   const showMark = async (m) => {
     goTo(m.page, true);
@@ -975,6 +1101,15 @@ export async function showPdf(box, file, actions = {}) {
       say("The highlights and comments couldn't be saved: " + ((e && e.message) || e));
       return false;
     } finally { saving = false; }
+  };
+  let presenting = null;
+  const presentNow = async (start) => {
+    if (presenting) return presenting;
+    const { present } = await import("./present.js?v=1.9.22-d1.20.0");
+    presenting = await present(doc, start || pageNow(), { onEnd: null });
+    box.classList.add("presenting");
+    presenting.finished.then((last) => { presenting = null; box.classList.remove("presenting"); goTo(last); });
+    return presenting;
   };
   const onKeys = (e) => {
     if (!box.isConnected) return;
@@ -1078,16 +1213,24 @@ export async function showPdf(box, file, actions = {}) {
     doc,
     get garbled() { return isGarbled; },
     get found() { return found.length; },
+    present: presentNow, get presenting() { return presenting; },
     find, goTo, pageNow, pictureAt, picturesOn, savePicture, savePages,
-    get dirty() { return dirty; }, get marks() { return live(); }, saveMarks, allMarks, highlightSelection, commentSelection,
+    get dirty() { return dirty; }, get marks() { return live(); }, selectionOnPages, marksLines, exportMarks, saveMarks, allMarks, highlightSelection, commentSelection,
     placeNote, editMark, removeMark, recolour, toggleSide, get bytes() { return bytes; },
     focusFind() { findIn.focus(); findIn.select(); },
     drawnAll() { return [...near].every((k) => drawn.has(k) && layers.has(k) && layers.get(k).scale === drawn.get(k)); },
     destroy() {
+      if (presenting) presenting.done();
       io.disconnect(); ro.disconnect(); closeMenu();
       document.removeEventListener("pointerdown", away, true);
       document.removeEventListener("keydown", esc, true);
       document.removeEventListener("keydown", onKeys, true);
+      document.removeEventListener("pointerdown", onPDown);
+      document.removeEventListener("pointerup", onPUp);
+      document.removeEventListener("pointercancel", onPUp);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("keyup", onKeyUp);
+      document.removeEventListener("selectionchange", onSelChange);
       (sc0 === document.scrollingElement ? window : sc0).removeEventListener("scroll", onScroll);
       try { doc.destroy(); } catch (e) { /* gone */ }
       box.textContent = ""; box.classList.remove("pdfview");
