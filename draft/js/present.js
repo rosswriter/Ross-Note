@@ -1,4 +1,4 @@
-// RossDraft / RW-Draft 1.20.5: a PDF presented, a page at a time, filling the screen, with drawing over it
+// RossDraft / RW-Draft 1.21.1: a PDF presented, a page at a time, filling the screen, with drawing over it
 // (a slide show saved from PowerPoint or LibreOffice as PDF, say).
 //   - Next / previous: swipe, tap the right or left side (with the Hand), the arrow keys, Page Down / Up, Space;
 //     the bar's ‹ ›; Esc (or Done) to finish.
@@ -7,8 +7,9 @@
 //   - Zoom (1.20.1): pinch with two fingers (with any tool), double-tap, Ctrl + the wheel or a trackpad pinch, + and −
 //     (keys or the bar), Fit (0). Zoomed in, the page scrolls: drag it with one finger (the Hand) or two (any tool),
 //     the wheel, the scroll bars at its edges. Drawings stay fixed to the page at any zoom.
-//   - Boxes and circles (1.20.2): touch one (with the Hand, Box or Circle) to choose it, or draw one:
-//     drag its middle to move it, a handle to resize it; Delete removes it, Esc or a touch elsewhere lets it go.
+//   - Boxes, circles (1.20.2), lines and arrows (1.21.1): touch one (with the Hand or its own tool) to choose it, or
+//     draw one: a line's ends dragged lengthen and turn it (an arrow's head wherever it's taken); a box's or circle's
+//     handles resize it; the middle (or the line itself) moves it. Delete removes it; Esc or a touch elsewhere lets it go.
 //   - Draw: Pen, Highlighter (see-through), Line, Arrow, Box, Circle; six colours; three thicknesses; Eraser (a
 //     touch takes away what it touches); Undo; Clear. A stylus draws even with the Hand chosen,
 //     except zoomed in, when the Hand scrolls whatever touches it.
@@ -364,15 +365,22 @@ export async function present(doc, start = 1, opts = {}) {
     if (extra) drawStroke(g, extra, extra.pg);
     if (chosen && show.includes(chosen.pg) && strokes(chosen.pg).includes(chosen)) drawHandles(g, chosen);
   };
-  // --- 1.20.2: a box or circle chosen (touched, or just drawn): moved by its middle, resized by its handles
+  // --- 1.20.2: a box or circle chosen (touched, or just drawn): moved by its middle, resized by its handles.
+  // 1.21.1: a line or arrow too: a handle at each end, dragged to lengthen it or turn it any way (the arrow's head
+  // pointing wherever it's taken), the line itself dragged to move it.
   let chosen = null, shaping = null;
-  const SHAPES = new Set(["box", "circle"]);
+  const SHAPES = new Set(["box", "circle", "line", "arrow"]);
+  const LINES = new Set(["line", "arrow"]);
   const boundsOf = (s) => {
     const [a, b] = [s.points[0], s.points[s.points.length - 1]];
     return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
   };
   // the eight handles (corners and sides), as [which x (-1 left, 0 middle, 1 right), which y], on the stage in CSS px
   const handlesOf = (s) => {
+    if (LINES.has(s.tool)) {                        // (a line's two ends; the second the arrow's head)
+      const r = rectOf(s.pg), [a, b] = [s.points[0], s.points[s.points.length - 1]];
+      return [{ end: 0, x: r.x + a[0] * r.w, y: r.y + a[1] * r.h }, { end: 1, x: r.x + b[0] * r.w, y: r.y + b[1] * r.h }];
+    }
     const [x0, y0, x1, y1] = boundsOf(s), r = rectOf(s.pg), out = [];
     for (const hy of [-1, 0, 1]) for (const hx of [-1, 0, 1]) {
       if (!hx && !hy) continue;
@@ -383,9 +391,11 @@ export async function present(doc, start = 1, opts = {}) {
   const drawHandles = (g, s) => {
     const d = dpr(), [x0, y0, x1, y1] = boundsOf(s), r = rectOf(s.pg);
     g.save();
-    g.setLineDash([6 * d, 4 * d]); g.lineWidth = 1.5 * d; g.strokeStyle = "#3d6fb6";
-    g.strokeRect((r.x + x0 * r.w) * d, (r.y + y0 * r.h) * d, (x1 - x0) * r.w * d, (y1 - y0) * r.h * d);
-    g.setLineDash([]);
+    if (!LINES.has(s.tool)) {
+      g.setLineDash([6 * d, 4 * d]); g.lineWidth = 1.5 * d; g.strokeStyle = "#3d6fb6";
+      g.strokeRect((r.x + x0 * r.w) * d, (r.y + y0 * r.h) * d, (x1 - x0) * r.w * d, (y1 - y0) * r.h * d);
+      g.setLineDash([]);
+    }
     for (const k of handlesOf(s)) {
       g.beginPath(); g.arc(k.x * d, k.y * d, 8 * d, 0, Math.PI * 2);
       g.fillStyle = "#fff"; g.fill(); g.lineWidth = 2.5 * d; g.strokeStyle = "#3d6fb6"; g.stroke();
@@ -397,7 +407,7 @@ export async function present(doc, start = 1, opts = {}) {
     for (const k of handlesOf(s)) { const d = Math.hypot(k.x - x, k.y - y); if (d <= bd) { best = k; bd = d; } }
     return best;
   };
-  const insideOf = (s, p) => { const [x0, y0, x1, y1] = boundsOf(s); return p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1; };
+  const insideOf = (s, p) => { if (LINES.has(s.tool)) return false; const [x0, y0, x1, y1] = boundsOf(s); return p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1; };
   // the box or circle at a place: its outline, or (for the one chosen) anywhere inside it
   const shapeAt = (p, k) => {
     if (chosen && chosen.pg === k && strokes(k).includes(chosen) && (insideOf(chosen, p) || near(chosen, p))) return chosen;
@@ -506,8 +516,8 @@ export async function present(doc, start = 1, opts = {}) {
       const s0 = k ? chosen : shapeAt(at(e, pk), pk);
       if (s0) {
         if (s0 !== chosen) choose(s0);
-        const [x0, y0, x1, y1] = boundsOf(s0);
-        s0.points = [[x0, y0], [x1, y1]];
+        if (LINES.has(s0.tool)) s0.points = [s0.points[0].slice(), s0.points[s0.points.length - 1].slice()];
+        else { const [x0, y0, x1, y1] = boundsOf(s0); s0.points = [[x0, y0], [x1, y1]]; }
         shaping = { s: s0, k, from: at(e, s0.pg), before: s0.points.map((q) => q.slice()), moved: false };
         return;
       }
@@ -545,7 +555,9 @@ export async function present(doc, start = 1, opts = {}) {
       if (!S.moved && Math.hypot(dx * r.w, dy * r.h) < 3) return;
       S.moved = true;
       if (!S.k) S.s.points = [[x0 + dx, y0 + dy], [x1 + dx, y1 + dy]];          // moved whole
-      else {                                                                        // one edge or corner moved
+      else if (S.k.end != null) {                                                   // a line's end: anywhere
+        S.s.points = S.k.end === 0 ? [[x0 + dx, y0 + dy], [x1, y1]] : [[x0, y0], [x1 + dx, y1 + dy]];
+      } else {                                                                        // one edge or corner moved
         const nx0 = S.k.hx < 0 ? x0 + dx : x0, nx1 = S.k.hx > 0 ? x1 + dx : x1;
         const ny0 = S.k.hy < 0 ? y0 + dy : y0, ny1 = S.k.hy > 0 ? y1 + dy : y1;
         S.s.points = [[nx0, ny0], [nx1, ny1]];
@@ -579,8 +591,10 @@ export async function present(doc, start = 1, opts = {}) {
       const S = shaping;
       shaping = null;
       if (S.moved) {
-        const [x0, y0, x1, y1] = boundsOf(S.s);                  // (dragged past the other side: turned round, kept tidy)
-        S.s.points = [[x0, y0], [x1, y1]];
+        if (!LINES.has(S.s.tool)) {
+          const [x0, y0, x1, y1] = boundsOf(S.s);                // (dragged past the other side: turned round, kept tidy)
+          S.s.points = [[x0, y0], [x1, y1]];
+        }
         undone.push({ reshaped: S.s, before: S.before, page: S.s.pg });
       }
       paint();
@@ -620,9 +634,8 @@ export async function present(doc, start = 1, opts = {}) {
     if (cur.tool !== "erase" && cur.points.length) {
       if (cur.tool === "pen" || cur.tool === "hl" || cur.points.length > 1) {
         strokes(cur.pg).push(cur); undone.push({ added: cur, page: cur.pg });
-        if (SHAPES.has(cur.tool)) {                        // (a box or circle just drawn: ready to move or resize)
-          const [x0, y0, x1, y1] = boundsOf(cur);
-          cur.points = [[x0, y0], [x1, y1]];
+        if (SHAPES.has(cur.tool)) {                        // (a box, circle, line or arrow just drawn: ready to move or reshape)
+          if (!LINES.has(cur.tool)) { const [x0, y0, x1, y1] = boundsOf(cur); cur.points = [[x0, y0], [x1, y1]]; }
           chosen = cur;
         }
       }
