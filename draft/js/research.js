@@ -1132,7 +1132,7 @@ export async function showPdf(box, file, actions = {}) {
   let presenting = null;
   const presentNow = async (start) => {
     if (presenting) return presenting;
-    const { present } = await import("./present.js?v=1.9.22-d1.20.3");
+    const { present } = await import("./present.js?v=1.9.22-d1.20.4");
     presenting = await present(doc, start || pageNow(), { onEnd: null });
     box.classList.add("presenting");
     presenting.finished.then((last) => { presenting = null; box.classList.remove("presenting"); goTo(last); });

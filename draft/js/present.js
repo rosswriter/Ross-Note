@@ -1,7 +1,9 @@
-// RossDraft / RW-Draft 1.20.3: a PDF presented, a page at a time, filling the screen, with drawing over it
+// RossDraft / RW-Draft 1.20.4: a PDF presented, a page at a time, filling the screen, with drawing over it
 // (a slide show saved from PowerPoint or LibreOffice as PDF, say).
 //   - Next / previous: swipe, tap the right or left side (with the Hand), the arrow keys, Page Down / Up, Space;
 //     the bar's ‹ ›; Esc (or Done) to finish.
+//   - Zoomed in (1.20.4), the pages are one column: scroll on from the foot of a page into the next (a finger,
+//     the wheel, the scroll bar, ↓, and Page Down / Space / a clicker a screenful at a time); ‹ › go to a page's top.
 //   - Zoom (1.20.1): pinch with two fingers (with any tool), double-tap, Ctrl + the wheel or a trackpad pinch, + and −
 //     (keys or the bar), Fit (0). Zoomed in, the page scrolls: drag it with one finger (the Hand) or two (any tool),
 //     the wheel, the scroll bars at its edges. Drawings stay fixed to the page at any zoom.
@@ -68,12 +70,25 @@ export async function present(doc, start = 1, opts = {}) {
   };
   mark();
 
-  // --- the view: the page (pw × ph points) at fit × zoom, its top left at (ox, oy) on the stage (CSS pixels).
+  // --- the view (1.20.4): every page in one column, a little apart, each centred across; the column's top left at
+  // (ox, oy) on the stage (CSS pixels), at fit × zoom. At Fit (zoom 1) one page shows, whole and alone, and the
+  // swipes and taps turn pages; zoomed in, the column scrolls on, from the foot of one page to the top of the next.
   // Both canvases cover the stage; only what shows is drawn, so zooming far in stays sharp and light.
-  let page = null, pw = 1, ph = 1, fit = 1, zoom = 1, ox = 0, oy = 0, W = 1, H = 1;
-  let rendered = null, renderTask = null, seq = 0, rt = 0;
+  const G = 12;                                      // (the space between pages, in the PDF's points)
+  const sizes = [], tops = [], lefts = [];           // (each page's [width, height], top and left in the column, in points)
+  let colW = 1, colH = 1, fit = 1, zoom = 1, ox = 0, oy = 0, W = 1, H = 1;
+  let rendered = null, tasks = [], seq = 0, rt = 0;
+  const pages = new Map();                           // (the pages fetched, for drawing)
+  const getPage = async (k) => { if (!pages.has(k)) pages.set(k, await doc.getPage(k)); return pages.get(k); };
   const dpr = () => window.devicePixelRatio || 1;
   const scale = () => fit * zoom;
+  const zoomed = () => zoom > 1.001;
+  const layout = () => {
+    let y = 0; colW = 0;
+    for (let k = 1; k <= N; k++) { const [w, h] = sizes[k]; tops[k] = y; y += h + G; colW = Math.max(colW, w); }
+    colH = y - G;
+    for (let k = 1; k <= N; k++) lefts[k] = (colW - sizes[k][0]) / 2;
+  };
   const sizeStage = () => {
     W = stage.clientWidth; H = stage.clientHeight;
     const d = dpr();
@@ -83,23 +98,51 @@ export async function present(doc, start = 1, opts = {}) {
       if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
     }
   };
-  // keep the page on the screen: centred where it's smaller than the stage, never pulled past its edges where larger
+  const fitOf = (k) => Math.min(W / sizes[k][0], H / sizes[k][1]);
+  // a page on the stage (CSS pixels)
+  const rectOf = (k) => { const s = scale(); return { x: ox + lefts[k] * s, y: oy + tops[k] * s, w: sizes[k][0] * s, h: sizes[k][1] * s }; };
+  // the page at a height on the stage (the space below a page counts as its own); at Fit, the one showing
+  const pageAtY = (y) => {
+    if (!zoomed()) return n;
+    const Y = (y - oy) / scale();
+    let k = 1;
+    while (k < N && Y >= tops[k + 1] - G / 2) k++;
+    return k;
+  };
+  const visible = () => {
+    if (!zoomed()) return [n];
+    const out = [];
+    for (let k = 1; k <= N; k++) { const r = rectOf(k); if (r.y < H && r.y + r.h > 0) out.push(k); else if (r.y >= H) break; }
+    return out;
+  };
+  // where a place on the stage is: its page, and its share across and down that page
+  const where = (x, y, k = pageAtY(y)) => { const r = rectOf(k); return { k, fx: (x - r.x) / r.w, fy: (y - r.y) / r.h }; };
+  const putAt = (a, x, y) => { const s = scale(); ox = x - (lefts[a.k] + a.fx * sizes[a.k][0]) * s; oy = y - (tops[a.k] + a.fy * sizes[a.k][1]) * s; };
+  // keep it on the screen: at Fit the page showing, centred; zoomed in, the column, never pulled past its ends
   const clamp = () => {
-    const w = pw * scale(), h = ph * scale();
+    const s = scale();
+    if (!zoomed()) { putAt({ k: n, fx: 0.5, fy: 0.5 }, W / 2, H / 2); return; }
+    const w = colW * s, h = colH * s;
     ox = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, ox));
     oy = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, oy));
   };
   const zoomTo = (z, cx = W / 2, cy = H / 2) => {
     z = Math.max(1, Math.min(ZMAX, z));
-    const s0 = scale(), fx = (cx - ox) / s0, fy = (cy - oy) / s0;      // the place under (cx, cy), kept there
+    const a = where(cx, cy);                         // (the place under (cx, cy), kept there)
+    if (!zoomed()) fit = fitOf(n);
     zoom = z;
-    ox = cx - fx * scale(); oy = cy - fy * scale();
+    if (!zoomed()) fit = fitOf(n);                   // (back to Fit: the page in the middle, whole)
+    putAt(a, cx, cy);
     view();
   };
   const panBy = (dx, dy) => { ox += dx; oy += dy; view(); };
   // the page moved or zoomed: shown at once (the last drawing stretched into place), drawn sharp a moment later
   const view = () => {
     clamp();
+    if (zoomed()) {                                  // (the page in the middle of the screen is the one "showing")
+      const k = pageAtY(H / 2);
+      if (k !== n) { n = k; num.textContent = `${n} / ${N}`; }
+    }
     if (rendered) {
       const k = scale() / rendered.s;
       slide.style.transformOrigin = "0 0";
@@ -107,23 +150,29 @@ export async function present(doc, start = 1, opts = {}) {
     }
     paint();
     bars();
-    zb.textContent = zoom <= 1.001 ? "Fit" : Math.round(zoom * 100) + "%";
-    root.classList.toggle("zoomed", zoom > 1.001);
+    zb.textContent = zoomed() ? Math.round(zoom * 100) + "%" : "Fit";
+    root.classList.toggle("zoomed", zoomed());
     clearTimeout(rt); rt = setTimeout(render, 90);
   };
   const render = async () => {
-    if (!page) return;
-    const my = ++seq, d = dpr(), s = scale(), at0 = { s, ox, oy };
+    const my = ++seq, d = dpr(), s = scale(), at0 = { s, ox, oy }, show = visible();
+    for (const t of tasks) { try { t.cancel(); } catch (e) { /* done */ } }
+    tasks = [];
     const off = document.createElement("canvas");
     off.width = slide.width; off.height = slide.height;
     const g = off.getContext("2d");
-    const vp = page.getViewport({ scale: s * d });
-    g.fillStyle = "#fff";
-    g.fillRect(Math.round(ox * d), Math.round(oy * d), Math.ceil(vp.width), Math.ceil(vp.height));
-    if (renderTask) { try { renderTask.cancel(); } catch (e) { /* done */ } }
-    renderTask = page.render({ canvas: off, canvasContext: g, viewport: vp, transform: [1, 0, 0, 1, Math.round(ox * d), Math.round(oy * d)] });
-    try { await renderTask.promise; } catch (e) { return; }
-    if (my !== seq) return;
+    for (const k of show) {
+      const pg = await getPage(k);
+      if (my !== seq) return;
+      const r = rectOf(k), vp = pg.getViewport({ scale: s * d }), x = Math.round(r.x * d), y = Math.round(r.y * d);
+      g.fillStyle = "#fff";
+      g.fillRect(x, y, Math.ceil(vp.width), Math.ceil(vp.height));
+      // (a clear background: PDF.js would otherwise paint the whole canvas white, over the pages drawn before it)
+      const t = pg.render({ canvas: off, canvasContext: g, viewport: vp, transform: [1, 0, 0, 1, x, y], background: "rgba(0,0,0,0)" });
+      tasks.push(t);
+      try { await t.promise; } catch (e) { return; }
+      if (my !== seq) return;
+    }
     const sg = slide.getContext("2d");
     sg.clearRect(0, 0, slide.width, slide.height);
     sg.drawImage(off, 0, 0);
@@ -131,34 +180,43 @@ export async function present(doc, start = 1, opts = {}) {
     const k = scale() / rendered.s;           // (moved again while it was drawing: stretched into place till the next)
     slide.style.transform = k === 1 && ox === at0.ox && oy === at0.oy ? "" : `translate(${ox - at0.ox * k}px, ${oy - at0.oy * k}px) scale(${k})`;
   };
+  // the screen's size changed (or the first time): the zoom and the place in the middle kept
   const showPage = async (keepView) => {
-    const my = ++seq;
-    num.textContent = `${n} / ${N}`;
-    const p = await doc.getPage(n);
-    if (my !== seq) return;
-    page = p;
-    const v1 = page.getViewport({ scale: 1 });
+    const a = keepView ? where(W / 2, H / 2) : { k: n, fx: 0.5, fy: 0.5 };
     sizeStage();
-    const cx = keepView ? (W / 2 - ox) / (pw * scale()) : 0.5, cy = keepView ? (H / 2 - oy) / (ph * scale()) : 0.5;
-    pw = v1.width; ph = v1.height;
-    fit = Math.min(W / pw, H / ph);
     if (!keepView) zoom = 1;
-    ox = W / 2 - cx * pw * scale(); oy = H / 2 - cy * ph * scale();
+    fit = fitOf(zoomed() ? a.k : n);
+    putAt(a, W / 2, H / 2);
+    num.textContent = `${n} / ${N}`;
     rendered = null; slide.style.transform = "";
     slide.getContext("2d").clearRect(0, 0, slide.width, slide.height);
     view();
     clearTimeout(rt);
     await render();
-    if (n < N) doc.getPage(n + 1).catch(() => {});        // the next page fetched ahead, so turning is quick
   };
-  const go = (to) => { to = Math.max(1, Math.min(N, to)); if (to !== n) { n = to; chosen = null; shaping = null; showPage(); } };
+  // to a page: at Fit, that page whole; zoomed in, its top at the top of the screen, the zoom and the place across kept
+  const go = (to) => {
+    to = Math.max(1, Math.min(N, to));
+    chosen = null; shaping = null;
+    if (zoomed()) { n = to; oy = -tops[to] * scale(); num.textContent = `${n} / ${N}`; view(); return; }
+    if (to === n) return;
+    n = to;
+    fit = fitOf(n);
+    num.textContent = `${n} / ${N}`;
+    rendered = null; slide.style.transform = "";
+    slide.getContext("2d").clearRect(0, 0, slide.width, slide.height);
+    view();
+    if (n < N) getPage(n + 1).catch(() => {});      // (the next page fetched ahead, so turning is quick)
+  };
+  // a screenful on (or back), zoomed in: on to the next page's top when the foot of this one is showing
+  const screenful = (dir) => panBy(0, -dir * H * 0.85);
 
   // --- scroll bars along the stage's edges, when zoomed in (drag them with a mouse)
   const bars = () => {
-    const w = pw * scale(), h = ph * scale();
-    sx.hidden = w <= W + 1; sy.hidden = h <= H + 1;
+    const w = colW * scale(), h = colH * scale(), z = zoomed();
+    sx.hidden = !z || w <= W + 1; sy.hidden = !z || h <= H + 1;
     if (!sx.hidden) { const t = sx.firstChild; t.style.width = (100 * W / w) + "%"; t.style.left = (100 * -ox / w) + "%"; }
-    if (!sy.hidden) { const t = sy.firstChild; t.style.height = (100 * H / h) + "%"; t.style.top = (100 * -oy / h) + "%"; }
+    if (!sy.hidden) { const t = sy.firstChild; t.style.height = Math.max(2, 100 * H / h) + "%"; t.style.top = (100 * -oy / h) + "%"; }
   };
   for (const [el, horiz] of [[sx, true], [sy, false]]) {
     el.addEventListener("pointerdown", (e) => {
@@ -166,7 +224,7 @@ export async function present(doc, start = 1, opts = {}) {
       try { el.setPointerCapture(e.pointerId); } catch (er) { /* */ }
       const r = el.getBoundingClientRect(), t = el.firstChild.getBoundingClientRect();
       const onThumb = horiz ? (e.clientX >= t.left && e.clientX <= t.right) : (e.clientY >= t.top && e.clientY <= t.bottom);
-      const full = horiz ? pw * scale() : ph * scale(), track = horiz ? r.width : r.height;
+      const full = horiz ? colW * scale() : colH * scale(), track = horiz ? r.width : r.height;
       if (!onThumb) {        // a click beside the thumb: that part of the page brought into view
         const f = ((horiz ? e.clientX - r.left : e.clientY - r.top) / track);
         if (horiz) ox = W / 2 - f * full; else oy = H / 2 - f * full;
@@ -184,13 +242,15 @@ export async function present(doc, start = 1, opts = {}) {
   }
 
   // --- drawings: points as shares of the page (0..1), so any screen, any zoom
-  const strokes = () => (drawings[n] = drawings[n] || []);
+  const strokes = (k = n) => (drawings[k] = drawings[k] || []);
   const paint = (extra) => {
     const g = ink.getContext("2d");
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, ink.width, ink.height);
-    for (const s of strokes().concat(extra ? [extra] : [])) drawStroke(g, s);
-    if (chosen && strokes().includes(chosen)) drawHandles(g, chosen);
+    const show = visible();
+    for (const k of show) for (const s of strokes(k)) drawStroke(g, s, k);
+    if (extra) drawStroke(g, extra, extra.pg);
+    if (chosen && show.includes(chosen.pg) && strokes(chosen.pg).includes(chosen)) drawHandles(g, chosen);
   };
   // --- 1.20.2: a box or circle chosen (touched, or just drawn): moved by its middle, resized by its handles
   let chosen = null, shaping = null;
@@ -201,18 +261,18 @@ export async function present(doc, start = 1, opts = {}) {
   };
   // the eight handles (corners and sides), as [which x (-1 left, 0 middle, 1 right), which y], on the stage in CSS px
   const handlesOf = (s) => {
-    const [x0, y0, x1, y1] = boundsOf(s), w = pw * scale(), h = ph * scale(), out = [];
+    const [x0, y0, x1, y1] = boundsOf(s), r = rectOf(s.pg), out = [];
     for (const hy of [-1, 0, 1]) for (const hx of [-1, 0, 1]) {
       if (!hx && !hy) continue;
-      out.push({ hx, hy, x: ox + (hx < 0 ? x0 : hx > 0 ? x1 : (x0 + x1) / 2) * w, y: oy + (hy < 0 ? y0 : hy > 0 ? y1 : (y0 + y1) / 2) * h });
+      out.push({ hx, hy, x: r.x + (hx < 0 ? x0 : hx > 0 ? x1 : (x0 + x1) / 2) * r.w, y: r.y + (hy < 0 ? y0 : hy > 0 ? y1 : (y0 + y1) / 2) * r.h });
     }
     return out;
   };
   const drawHandles = (g, s) => {
-    const d = dpr(), [x0, y0, x1, y1] = boundsOf(s), w = pw * scale(), h = ph * scale();
+    const d = dpr(), [x0, y0, x1, y1] = boundsOf(s), r = rectOf(s.pg);
     g.save();
     g.setLineDash([6 * d, 4 * d]); g.lineWidth = 1.5 * d; g.strokeStyle = "#3d6fb6";
-    g.strokeRect((ox + x0 * w) * d, (oy + y0 * h) * d, (x1 - x0) * w * d, (y1 - y0) * h * d);
+    g.strokeRect((r.x + x0 * r.w) * d, (r.y + y0 * r.h) * d, (x1 - x0) * r.w * d, (y1 - y0) * r.h * d);
     g.setLineDash([]);
     for (const k of handlesOf(s)) {
       g.beginPath(); g.arc(k.x * d, k.y * d, 8 * d, 0, Math.PI * 2);
@@ -227,17 +287,17 @@ export async function present(doc, start = 1, opts = {}) {
   };
   const insideOf = (s, p) => { const [x0, y0, x1, y1] = boundsOf(s); return p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1; };
   // the box or circle at a place: its outline, or (for the one chosen) anywhere inside it
-  const shapeAt = (p) => {
-    if (chosen && strokes().includes(chosen) && (insideOf(chosen, p) || near(chosen, p))) return chosen;
-    const list = strokes();
+  const shapeAt = (p, k) => {
+    if (chosen && chosen.pg === k && strokes(k).includes(chosen) && (insideOf(chosen, p) || near(chosen, p))) return chosen;
+    const list = strokes(k);
     for (let i = list.length - 1; i >= 0; i--) if (SHAPES.has(list[i].tool) && near(list[i], p)) return list[i];
     return null;
   };
   const choose = (s) => { chosen = s; paint(); };
   // the page's size and place on the drawing canvas (device pixels)
-  const pageBox = () => { const d = dpr(); return { x: ox * d, y: oy * d, w: pw * scale() * d, h: ph * scale() * d }; };
-  const drawStroke = (g, s) => {
-    const B = pageBox(), k = B.w / 1000;          // (a line's thickness a share of the page's width: it grows as you zoom)
+  const pageBox = (k) => { const d = dpr(), r = rectOf(k); return { x: r.x * d, y: r.y * d, w: r.w * d, h: r.h * d }; };
+  const drawStroke = (g, s, pk) => {
+    const B = pageBox(pk || s.pg || n), k = B.w / 1000;          // (a line's thickness a share of the page's width: it grows as you zoom)
     g.save();
     g.lineCap = "round"; g.lineJoin = "round";
     g.strokeStyle = s.colour; g.fillStyle = s.colour;
@@ -272,10 +332,12 @@ export async function present(doc, start = 1, opts = {}) {
     g.restore();
   };
   const stageXY = (e) => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  const at = (e) => { const [x, y] = stageXY(e); return [(x - ox) / (pw * scale()), (y - oy) / (ph * scale())]; };
+  // a place under the finger: on the page beneath it (or on a given page)
+  const at = (e, k) => { const [x, y] = stageXY(e), w = where(x, y, k); return [w.fx, w.fy]; };
+  const pageUnder = (e) => pageAtY(stageXY(e)[1]);
   // which drawing is under a place (for the Eraser); the reach is about a fingertip on the screen, whatever the zoom
   const near = (s, p) => {
-    const B = pageBox(), tol = 14 * dpr() + s.width * B.w / 1000;
+    const B = pageBox(s.pg || n), tol = 14 * dpr() + s.width * B.w / 1000;
     const pts = s.points.map(([x, y]) => [x * B.w, y * B.h]), q = [p[0] * B.w, p[1] * B.h];
     const dseg = (a, b) => {
       const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
@@ -296,9 +358,9 @@ export async function present(doc, start = 1, opts = {}) {
     const d = Math.hypot((q[0] - cx) / rx, (q[1] - cy) / ry);
     return Math.abs(d - 1) * Math.min(rx, ry) <= tol;
   };
-  const eraseAt = (p, once) => {
-    const list = strokes();
-    for (let i = list.length - 1; i >= 0; i--) if (near(list[i], p)) { if (list[i] === chosen) chosen = null; undone.push({ removed: list[i], page: n }); list.splice(i, 1); paint(); if (once) break; }
+  const eraseAt = (p, k, once) => {
+    const list = strokes(k);
+    for (let i = list.length - 1; i >= 0; i--) if (near(list[i], p)) { if (list[i] === chosen) chosen = null; undone.push({ removed: list[i], page: k }); list.splice(i, 1); paint(); if (once) break; }
   };
 
   // --- fingers, stylus, mouse
@@ -322,17 +384,18 @@ export async function present(doc, start = 1, opts = {}) {
       return;
     }
     // (with the Hand, a stylus draws on the whole page, but zoomed in it scrolls, as a finger does: 1.20.3)
-    const t = tool === "hand" && e.pointerType === "pen" && zoom <= 1.001 ? "pen" : tool;
+    const t = tool === "hand" && e.pointerType === "pen" && !zoomed() ? "pen" : tool;
+    const pk = pageUnder(e);
     // a box or circle: its handles resize it, its middle moves it (with the Hand, Box or Circle chosen)
     if (tool === "hand" || SHAPES.has(tool)) {
-      const [sx0, sy0] = stageXY(e), p = at(e);
-      const k = chosen && strokes().includes(chosen) ? handleAt(chosen, sx0, sy0) : null;
-      const s0 = k ? chosen : shapeAt(p);
+      const [sx0, sy0] = stageXY(e);
+      const k = chosen && strokes(chosen.pg).includes(chosen) ? handleAt(chosen, sx0, sy0) : null;
+      const s0 = k ? chosen : shapeAt(at(e, pk), pk);
       if (s0) {
         if (s0 !== chosen) choose(s0);
         const [x0, y0, x1, y1] = boundsOf(s0);
         s0.points = [[x0, y0], [x1, y1]];
-        shaping = { s: s0, k, from: p, before: s0.points.map((q) => q.slice()), moved: false };
+        shaping = { s: s0, k, from: at(e, s0.pg), before: s0.points.map((q) => q.slice()), moved: false };
         return;
       }
     }
@@ -343,11 +406,11 @@ export async function present(doc, start = 1, opts = {}) {
     }
     if (t === "hand") {
       swipe = { x: e.clientX, y: e.clientY, t: Date.now() };
-      if (zoom > 1.001) drag = { x: e.clientX, y: e.clientY };
+      if (zoomed()) drag = { x: e.clientX, y: e.clientY };
       return;
     }
-    if (t === "erase") { eraseAt(at(e), true); cur = { tool: "erase" }; return; }
-    cur = { tool: t, colour, width, points: [at(e)] };
+    if (t === "erase") { eraseAt(at(e, pk), pk, true); cur = { tool: "erase" }; return; }
+    cur = { tool: t, colour, width, pg: pk, points: [at(e, pk)] };
   });
   ink.addEventListener("pointermove", (e) => {
     if (e.pointerType === "touch" && touches.has(e.pointerId)) touches.set(e.pointerId, stageXY(e));
@@ -355,17 +418,18 @@ export async function present(doc, start = 1, opts = {}) {
       const now = pinchState();
       const z = Math.max(1, Math.min(ZMAX, pinch.zoom * now.d / pinch.d));
       // the place under the fingers' middle stays under it, and follows it as they move
-      const s0 = scale(), fx = (pinch.cx - ox) / s0, fy = (pinch.cy - oy) / s0;
+      const a = where(pinch.cx, pinch.cy);
+      if (!zoomed()) fit = fitOf(n);
       zoom = z;
-      ox = now.cx - fx * scale(); oy = now.cy - fy * scale();
+      putAt(a, now.cx, now.cy);
       pinch.cx = now.cx; pinch.cy = now.cy;
       view();
       return;
     }
     if (shaping) {
-      const p = at(e), S = shaping, [[x0, y0], [x1, y1]] = S.before;
+      const S = shaping, p = at(e, S.s.pg), [[x0, y0], [x1, y1]] = S.before, r = rectOf(S.s.pg);
       const dx = p[0] - S.from[0], dy = p[1] - S.from[1];
-      if (!S.moved && Math.hypot(dx * pw * scale(), dy * ph * scale()) < 3) return;
+      if (!S.moved && Math.hypot(dx * r.w, dy * r.h) < 3) return;
       S.moved = true;
       if (!S.k) S.s.points = [[x0 + dx, y0 + dy], [x1 + dx, y1 + dy]];          // moved whole
       else {                                                                        // one edge or corner moved
@@ -384,10 +448,11 @@ export async function present(doc, start = 1, opts = {}) {
     if (!cur) return;
     if (cur.tool === "erase") {
       if (!(e.buttons & 1) && e.pointerType === "mouse") return;
-      eraseAt(at(e));
+      const pk = pageUnder(e);
+      eraseAt(at(e, pk), pk);
       return;
     }
-    const p = at(e);
+    const p = at(e, cur.pg);
     if (cur.tool === "pen" || cur.tool === "hl") cur.points.push(p);
     else cur.points[1] = p;
     paint(cur);
@@ -401,7 +466,7 @@ export async function present(doc, start = 1, opts = {}) {
       if (S.moved) {
         const [x0, y0, x1, y1] = boundsOf(S.s);                  // (dragged past the other side: turned round, kept tidy)
         S.s.points = [[x0, y0], [x1, y1]];
-        undone.push({ reshaped: S.s, before: S.before, page: n });
+        undone.push({ reshaped: S.s, before: S.before, page: S.s.pg });
       }
       paint();
       return;
@@ -430,7 +495,7 @@ export async function present(doc, start = 1, opts = {}) {
     if (!cur) return;
     if (cur.tool !== "erase" && cur.points.length) {
       if (cur.tool === "pen" || cur.tool === "hl" || cur.points.length > 1) {
-        strokes().push(cur); undone.push({ added: cur, page: n });
+        strokes(cur.pg).push(cur); undone.push({ added: cur, page: cur.pg });
         if (SHAPES.has(cur.tool)) {                        // (a box or circle just drawn: ready to move or resize)
           const [x0, y0, x1, y1] = boundsOf(cur);
           cur.points = [[x0, y0], [x1, y1]];
@@ -454,7 +519,7 @@ export async function present(doc, start = 1, opts = {}) {
     e.preventDefault();
     const [x, y] = stageXY(e), dy = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY, dx = e.deltaMode === 1 ? e.deltaX * 30 : e.deltaX;
     if (e.ctrlKey || e.metaKey) { zoomTo(zoom * Math.exp(-dy / 200), x, y); return; }
-    if (zoom > 1.001) { panBy(-(e.shiftKey ? dy : dx), e.shiftKey ? 0 : -dy); return; }
+    if (zoomed()) { panBy(-(e.shiftKey ? dy : dx), e.shiftKey ? 0 : -dy); return; }
     const now = Date.now();
     if (now - wheelAt > 250) wheelTurn = 0;            // (a new turn of the wheel, after a pause)
     wheelAt = now;
@@ -470,7 +535,7 @@ export async function present(doc, start = 1, opts = {}) {
     if (u.removed) list.push(u.removed);
     if (u.cleared) list.push(...u.cleared);
     if (u.reshaped) u.reshaped.points = u.before;
-    if (u.page !== n) go(u.page); else paint();
+    if (!visible().includes(u.page)) go(u.page); else paint();
   };
   const clear = () => {
     const list = strokes();
@@ -492,6 +557,19 @@ export async function present(doc, start = 1, opts = {}) {
     root.remove();
     resolveDone(n);
   };
+  // the bar's buttons act on the finger's (or stylus's) lift itself: after drawing on the page, the tablet's browser
+  // can leave out the click that should follow a tap (1.20.4). The click that does come is then not counted twice.
+  let tapped = 0;
+  bar.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "mouse") return;
+    const b = e.target.closest("button");
+    if (!b || !bar.contains(b)) return;
+    tapped = Date.now();
+    b.click();
+  });
+  bar.addEventListener("click", (e) => {
+    if (e.isTrusted && Date.now() - tapped < 700) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
   bar.addEventListener("click", (e) => {
     const a = e.target.closest("[data-a]");
     if (!a) return;
@@ -500,19 +578,22 @@ export async function present(doc, start = 1, opts = {}) {
   });
   const onKey = (e) => {
     if (e.target && /^(SELECT|INPUT)$/.test(e.target.tagName) && e.key !== "Escape") return;
-    const k = e.key, zoomed = zoom > 1.001, step = 60;
+    const k = e.key, z = zoomed(), step = 60;
     let used = true;
     if ((e.ctrlKey || e.metaKey) && (k === "z" || k === "Z")) undo();
     else if (chosen && k === "Escape") { chosen = null; paint(); }
-    else if (chosen && (k === "Delete" || k === "Backspace")) { const l = strokes(), i = l.indexOf(chosen); if (i >= 0) { l.splice(i, 1); undone.push({ removed: chosen, page: n }); } chosen = null; paint(); }
+    else if (chosen && (k === "Delete" || k === "Backspace")) { const l = strokes(chosen.pg), i = l.indexOf(chosen); if (i >= 0) { l.splice(i, 1); undone.push({ removed: chosen, page: chosen.pg }); } chosen = null; paint(); }
     else if (k === "+" || k === "=") zoomTo(zoom * 1.25);
     else if (k === "-" || k === "_") zoomTo(zoom / 1.25);
     else if (k === "0") zoomTo(1);
-    // zoomed in, the arrows scroll the page; otherwise they (and the rest) turn it
-    else if (zoomed && k === "ArrowDown") panBy(0, -step);
-    else if (zoomed && k === "ArrowUp") panBy(0, step);
-    else if (zoomed && k === "ArrowRight") panBy(-step, 0);
-    else if (zoomed && k === "ArrowLeft") panBy(step, 0);
+    // zoomed in, the arrows scroll, and Page Down / Up, Space (a presenter's clicker) a screenful, on through the
+    // pages; at Fit they (and the rest) turn the page
+    else if (z && k === "ArrowDown") panBy(0, -step);
+    else if (z && k === "ArrowUp") panBy(0, step);
+    else if (z && k === "ArrowRight") panBy(-step, 0);
+    else if (z && k === "ArrowLeft") panBy(step, 0);
+    else if (z && (k === "PageDown" || k === " " || k === "Enter")) screenful(e.shiftKey && k === " " ? -1 : 1);
+    else if (z && (k === "PageUp" || k === "Backspace")) screenful(-1);
     else if (k === "ArrowRight" || k === "ArrowDown" || k === "PageDown" || k === " " || k === "Enter") go(n + 1);
     else if (k === "ArrowLeft" || k === "ArrowUp" || k === "PageUp" || k === "Backspace") go(n - 1);
     else if (k === "Home") go(1);
@@ -533,6 +614,24 @@ export async function present(doc, start = 1, opts = {}) {
     if (root.requestFullscreen && opts.fullscreen !== false) { await root.requestFullscreen({ navigationUI: "hide" }); root.dataset.fs = "1"; }
   } catch (e) { /* the window's own size, then */ }
   root.focus();
+  // the pages' sizes: the first shown at once, the rest as they come (most PDFs: all the same)
+  {
+    const p0 = await getPage(n), v = p0.getViewport({ scale: 1 });
+    for (let k = 1; k <= N; k++) sizes[k] = [v.width, v.height];
+    layout();
+    (async () => {
+      for (let k = 1; k <= N; k++) {
+        if (!root.isConnected) return;
+        const v1 = (await doc.getPage(k)).getViewport({ scale: 1 });
+        if (v1.width !== sizes[k][0] || v1.height !== sizes[k][1]) {
+          const a = where(W / 2, H / 2);
+          sizes[k] = [v1.width, v1.height]; layout();
+          if (!zoomed()) fit = fitOf(n);
+          putAt(a, W / 2, H / 2); view();
+        }
+      }
+    })().catch(() => {});
+  }
   await showPage();
   return {
     finished, go, undo, clear, setTool, done, zoomTo, panBy,
@@ -541,7 +640,8 @@ export async function present(doc, start = 1, opts = {}) {
     get drawings() { return drawings; },
     get chosen() { return chosen; },
     // where the page is on the screen (client pixels)
-    pageRect() { const r = stage.getBoundingClientRect(); return { left: r.left + ox, top: r.top + oy, width: pw * scale(), height: ph * scale() }; },
+    pageRect(k = n) { const r = stage.getBoundingClientRect(), p = rectOf(k); return { left: r.left + p.x, top: r.top + p.y, width: p.w, height: p.h }; },
+    stageRect() { return stage.getBoundingClientRect(); },
     setColour(c) { colour = c; mark(); },
     setWidth(w) { width = w; sz.value = String(w); },
   };
