@@ -734,8 +734,43 @@ body.classic .stchip.st-own { color: #7A6A3A; border-color: #7A6A3A; }
 .pdfview .pdfbar .pdfinfo { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-muted); }
 .pdfview .pdfbar button { font: inherit; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--ui2); color: var(--ui-ink); cursor: pointer; min-width: 34px; }
 .pdfview .pdfpages { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; overflow-x: auto; }
-.pdfview .pdfpage { background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); flex: none; }
-.pdfview .pdfpage canvas { display: block; }
+.pdfview .pdfpage { position: relative; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); flex: none; }
+.pdfview .pdfpage canvas { display: block; width: 100%; height: 100%; }
+/* 1.19.0: the PDF reader: Page n of N, Find, the words to select over the page, matches marked, the right-click menu */
+.pdfview .pdfbar { flex-wrap: wrap; }
+.pdfview .pdfbar .pdfpg { white-space: nowrap; color: var(--ui-muted); }
+.pdfview .pdfbar .pdfpg input { width: 3.2em; text-align: center; font: inherit; padding: 2px 4px; border-radius: 5px;
+  border: 1px solid var(--line); background: var(--ui2); color: var(--ui-ink); }
+.pdfview .pdfbar .pdffind { width: 12em; font: inherit; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--ui2); color: var(--ui-ink); }
+.pdfview .pdfbar .pdfcount { min-width: 5em; color: var(--ui-muted); white-space: nowrap; }
+.pdfview .pdfbar .pdfclose { margin-left: 6px; }
+.pdfview .pdfnote { background: #fff4d6; color: #5a4300; border-bottom: 1px solid #e0c97a; padding: 6px 12px; font-size: 13px; }
+.pdfview .textLayer { position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1; line-height: 1;
+  text-size-adjust: none; -webkit-text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 0;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.pdfview .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+.pdfview .textLayer > :not(.markedContent), .pdfview .textLayer .markedContent span:not(.markedContent) { z-index: 1;
+  --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.pdfview .textLayer .markedContent { display: contents; }
+.pdfview .textLayer span[role="img"] { user-select: none; cursor: default; }
+.pdfview .textLayer ::selection { background: rgba(0, 90, 255, .3); }
+.pdfview .textLayer br::selection { background: transparent; }
+.pdfview .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+.pdfview .textLayer.selecting .endOfContent { top: 0; }
+.pdfview .textLayer .pdffound { position: static; font-size: inherit; transform: none; color: transparent; background: rgba(255, 200, 0, .5); border-radius: 2px; }
+.pdfview .textLayer .pdffound.pdfcur { background: rgba(255, 120, 0, .6); }
+.pdfmenu { position: fixed; z-index: 1000; display: flex; flex-direction: column; min-width: 220px; padding: 4px;
+  background: var(--ui); color: var(--ui-ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.3); }
+.pdfmenu button { font: inherit; text-align: left; padding: 7px 12px; border: 0; border-radius: 5px; background: none; color: inherit; cursor: pointer; }
+.pdfmenu button:hover, .pdfmenu button:focus { background: var(--ui2); }
+.pdfpics label { display: block; margin: 4px 0; }
+.pdfpics p label { display: inline; margin-right: 10px; }
+#reader { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#reader[hidden] { display: none; }
+#reader .pdfscroll { flex: 1; overflow: auto; }
+body.reading #side, body.reading #divider, body.reading #panes, body.reading #rwfmt { display: none !important; }
 
 /* 1.9.21: Help ▸ Device Check */
 #dialog .devcheck { white-space: normal; }
