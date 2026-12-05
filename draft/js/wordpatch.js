@@ -13,7 +13,7 @@
 //
 // Scenes with things this can't keep (footnotes, tracked changes, tables...) aren't written
 // at all: blockers() says which, and the tablet shows them read-only.
-import { unzip, zip, imageSize, extOf, noteToken, splitNotes, noteParasXml, emptyNotesXml, NOTE_A, NOTE_STYLES, usualLook } from "./wordio.js?v=1.9.22-d1.21.1";
+import { unzip, zip, imageSize, extOf, noteToken, splitNotes, noteParasXml, emptyNotesXml, NOTE_A, NOTE_STYLES, usualLook } from "./wordio.js?v=1.9.22-d1.22.0";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -677,13 +677,24 @@ export async function patchDocx(files, old, oldSigs, lines, pictureBytes, notes 
   }));
   const usualRpr = common(textP.map(firstTextRpr).filter(Boolean)) || common(plainP.map(markRpr).filter(Boolean));
   // the first old paragraph of a kind (a heading of that level, a quote, a list...): its settings for new ones
-  const firstOfKind = new Map();
+  // (1.22.0) a Title paragraph is read as a first-level heading, but it isn't one: new and moved Heading 1s take a
+  // real Heading 1's settings (a Title's only when the document has no Heading 1), so moving a chapter in the
+  // Outline never turns it into a Title
+  const isTitleP = (el) => {
+    const ps = el && wkid(wkid(el, "pPr"), "pStyle");
+    const id = ps ? (ps.getAttributeNS(W, "val") || ps.getAttribute("w:val") || "") : "";
+    return /^(title|subtitle)$/i.test(id);
+  };
+  const firstOfKind = new Map(), titleOfKind = new Map();
   old.forEach((ln, i) => {
     if (ln.src == null || ln.code) return;
     const k = ln.kind ? ln.kind + (ln.kind === "ul" || ln.kind === "ol" ? ":" + (ln.depth || 1) : "") : "p";
-    if (!firstOfKind.has(k)) firstOfKind.set(k, srcEl(i));
-    if ((ln.kind === "ul" || ln.kind === "ol") && !firstOfKind.has(ln.kind)) firstOfKind.set(ln.kind, srcEl(i));
+    const el = srcEl(i);
+    if (isTitleP(el)) { if (!titleOfKind.has(k)) titleOfKind.set(k, el); return; }
+    if (!firstOfKind.has(k)) firstOfKind.set(k, el);
+    if ((ln.kind === "ul" || ln.kind === "ol") && !firstOfKind.has(ln.kind)) firstOfKind.set(ln.kind, el);
   });
+  for (const [k, el] of titleOfKind) if (!firstOfKind.has(k)) firstOfKind.set(k, el);
 
   const baseRpr = (from) => {
     // (an old paragraph with no look of its own keeps none: its style gives it)
@@ -749,7 +760,7 @@ export async function patchDocx(files, old, oldSigs, lines, pictureBytes, notes 
 
   const buildP = async (ln, j, tmpl, oneToOne) => {
     if (ln.table) {
-      const { tableXml } = await import("./wordio.js?v=1.9.22-d1.21.1");
+      const { tableXml } = await import("./wordio.js?v=1.9.22-d1.22.0");
       const pgSz = sectPr && wkid(sectPr, "pgSz"), pgMar = sectPr && wkid(sectPr, "pgMar");
       const num = (el, a, d) => { const v = el && (el.getAttributeNS(W, a) || el.getAttribute("w:" + a)); return v ? parseInt(v, 10) : d; };
       const width = num(pgSz, "w", 11906) - num(pgMar, "left", 1417) - num(pgMar, "right", 1417);
@@ -757,7 +768,10 @@ export async function patchDocx(files, old, oldSigs, lines, pictureBytes, notes 
     }
     const kind = ln.code ? null : ln.kind || null;
     const p = doc.createElementNS(W, "w:p");
-    const same = !!(tmpl && tmpl.el && tmpl.key === kindKey(ln));
+    // (1.22.0) a Title's settings only for the title itself (its words), never for a heading moved to where it was
+    const lnWords = () => (ln.runs || []).map((r) => r.t || "").join("").trim();
+    const same = !!(tmpl && tmpl.el && tmpl.key === kindKey(ln)) &&
+      !(isTitleP(tmpl.el) && (tmpl.el.textContent || "").trim() !== lnWords());
     // the paragraph settings: the old paragraph's here if it was the same kind; else one like it in the
     // scene; else the scene's usual (plain text) or the style for it
     let ppr = null, likeEl = null;
@@ -991,7 +1005,7 @@ export async function patchDocx(files, old, oldSigs, lines, pictureBytes, notes 
     const n = Math.max(1, ...rows.map((r) => r.length));
     const oldT = oi != null ? srcEl(oi) : null;
     if (!oldT) {
-      const { cellsTableXml } = await import("./wordio.js?v=1.9.22-d1.21.1");
+      const { cellsTableXml } = await import("./wordio.js?v=1.9.22-d1.22.0");
       const t = parse(`<w:x xmlns:w="${W}">${cellsTableXml(ln, textW)}</w:x>`).documentElement.firstElementChild;
       return doc.importNode(t, true);
     }

@@ -877,6 +877,26 @@ body.notree #outline { flex: 1 1 auto; height: auto !important; }
 #outline .olrow.dropbefore { box-shadow: inset 0 2px 0 #6F93BF; }
 #outline .olrow.dropafter { box-shadow: inset 0 -2px 0 #6F93BF; }
 #outline .olempty { padding: 4px 14px 12px; font-size: 13px; color: var(--ui-muted); white-space: pre-line; }
+/* 1.22.0: the Outline as a tab beside the list (Project | Outline); branches open and close; several chosen */
+#sidetabs { flex: none; display: flex; gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid var(--line); }
+#sidetabs[hidden] { display: none; }
+#sidetabs button { flex: 1; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; background: none;
+  color: var(--ui-muted); font: 600 13px system-ui, sans-serif; padding: 6px 8px; cursor: pointer; }
+#sidetabs button.on { background: var(--ui2); color: var(--ink, inherit); border-color: var(--line); }
+#outline .olrow { display: flex; align-items: center; }
+#outline .olrow[hidden] { display: none; }
+#outline .oltw { flex: none; width: 18px; text-align: center; font-size: 11px; color: var(--ui-muted); cursor: pointer; }
+#outline .ollbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#outline .olrow.chosen { background: rgba(111, 147, 191, .35); }
+#outline .olrow.chosen.cur { background: var(--sel); }
+#outline .ollist:focus { outline: none; }
+#outline .ollv { font: 600 11px system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+body:not(.classic) #sidetabs { border-color: var(--side-line); }
+body:not(.classic) #sidetabs button { color: var(--side-muted); }
+body:not(.classic) #sidetabs button.on { background: var(--side-hover); color: var(--side-ink); border-color: var(--side-line); }
+body:not(.classic) #outline .oltw { color: var(--side-muted); }
+body:not(.classic) #outline .olrow.chosen { background: rgba(111, 147, 191, .32); }
+body:not(.classic) #outline .olrow.chosen.cur { background: var(--side-sel); }
 body:not(.classic) #olsplit { background: var(--side-bg); border-color: var(--side-line); }
 body:not(.classic) #olsplit:hover, body:not(.classic) #olsplit.on { background: var(--side-hover); }
 body:not(.classic) #outline .olhead, body:not(.classic) #outline .olempty, body:not(.classic) #outline .olrow.olscene { color: var(--side-muted); }

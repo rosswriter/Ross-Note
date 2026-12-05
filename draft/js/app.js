@@ -1,16 +1,16 @@
 // Ross Note for the tablet: the RossNotes folder (kept in step with the laptop
 // by a sync app such as Drivesync), read and written in place.
-import * as md from "./md.js?v=1.9.22-d1.21.1";
-import * as ed from "./editor.js?v=1.9.22-d1.21.1";
-import { Store, PICTURES } from "./store.js?v=1.9.22-d1.21.1";
-import * as spell from "./spell.js?v=1.9.22-d1.21.1";
-import * as TY from "./typing.js?v=1.9.22-d1.21.1";
-import { ProjectStore, DocxStore, MdFileStore, RtfStore, findProjectFiles, findProjects, FLAG_COLOURS, alsoScrivener } from "./project.js?v=1.9.22-d1.21.1";
+import * as md from "./md.js?v=1.9.22-d1.22.0";
+import * as ed from "./editor.js?v=1.9.22-d1.22.0";
+import { Store, PICTURES } from "./store.js?v=1.9.22-d1.22.0";
+import * as spell from "./spell.js?v=1.9.22-d1.22.0";
+import * as TY from "./typing.js?v=1.9.22-d1.22.0";
+import { ProjectStore, DocxStore, MdFileStore, RtfStore, findProjectFiles, findProjects, FLAG_COLOURS, alsoScrivener } from "./project.js?v=1.9.22-d1.22.0";
 
 if (ED.project) alsoScrivener();
 md.setTables(!!ED.project);       // RossDraft 1.8.0: tables shown and edited as Ross Writer's
-export const VERSION = "1.9.22";
-import { ED } from "./edition.js?v=1.9.22-d1.21.1";
+export const VERSION = "1.10.0";      // (1.10.0: e-books to read and mark up, Save As, as RossDraft and RW-Draft)
+import { ED } from "./edition.js?v=1.9.22-d1.22.0";
 // The version shown: RossDraft has its own number (built on V9 VERSION).
 const SHOWN = ED.version ? ED.version + " · V9 " + VERSION : VERSION;
 export const EDITION = ED.short;   // V9 or RossDraft (js/edition.js); V9 was V7-full until 1.9.2
@@ -704,7 +704,7 @@ function renderDraftHead() {
 // Its settings are the project's (the .rwproj's "compile", shared with Ross Writer); the book is saved into
 // the project's folder as "<title> (compiled).<ext>" (PDF: the print view's "Save as PDF").
 let CM = null;
-async function compileModule() { return CM || (CM = await import("./compile.js?v=1.9.22-d1.21.1")); }
+async function compileModule() { return CM || (CM = await import("./compile.js?v=1.9.22-d1.22.0")); }
 function projectTitle() { return draftOn() ? (S.store.data.title || String(S.store.fileName || "Book").replace(/\.rwproj$/i, "")) : ""; }
 const WORD_FONT = { literata: "Literata", classic: "Cambria", garamond: "EB Garamond", lora: "Lora", sourceserif: "Source Serif 4",
   inter: "Inter", courier: "Courier Prime" };
@@ -831,18 +831,18 @@ async function compileBook(kind, chosen, o) {
       for (const e of chosen) { const sc = S.store.scenes && S.store.scenes.get(e.raw.id); if (sc && sc.files && !sc.readOnly) { tpl = sc; break; } }
       if (!tpl) tpl = await S.store.findTemplate();
       if (tpl && tpl.files) {
-        const { patchDocx } = await import("./wordpatch.js?v=1.9.22-d1.21.1");
+        const { patchDocx } = await import("./wordpatch.js?v=1.9.22-d1.22.0");
         return patchDocx(tpl.files, tpl.lines, tpl.sigs, lines, bytes, notes, true);
       }
       return W.writeDocx(lines, bytes, title, "Cambria", { notes, footer: "page", titlePage: !!o.title_page });
     }, { after: 0 });
     if (o.comments && entries.some((e) => e.comments.length)) {
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.21.1");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.22.0");
       blob = await busy("Putting the comments in…", async () => exportComments(await blob.arrayBuffer(),
         entries.map((e) => ({ title: e.title, comments: e.comments }))), { after: 0 });
     }
   } else if (kind === "rtf") {
-    const R = await import("./rtf.js?v=1.9.22-d1.21.1");
+    const R = await import("./rtf.js?v=1.9.22-d1.22.0");
     ext = "rtf";
     const out = await busy("Making the RTF document…", () => {
       if (o.layout === "manuscript") return R.writeRtf(lines, { notes, title, pictureBytes: bytes, indent: 720, headingsPlain: true,
@@ -1657,7 +1657,7 @@ async function openProject(handle, file, made = null, fileHandle = null) {
   else if (/\.scrivx$/i.test(file)) {
     // RossDraft 1.3: a Scrivener project, opened and saved in place (scriv.js)
     if (!ED.project) { dialog("Open a Project", "Scrivener projects open in RossDraft."); return; }
-    const SV = await import("./scriv.js?v=1.9.22-d1.21.1");
+    const SV = await import("./scriv.js?v=1.9.22-d1.22.0");
     st = new SV.ScrivStore(handle, file);
     const locks = await st.findLocks();
     if (locks.length) {
@@ -1716,18 +1716,19 @@ async function openProject(handle, file, made = null, fileHandle = null) {
 
 // ------------------------------------------------------------------ a Word document by itself
 // File ▸ Open a Word Document…: edited and commented in place, saved straight back into it (DocxStore)
-const DOC_RE = ED.project ? /\.(docx|rtf|epub|md|markdown|mdown|mkd|txt)$/i : /\.(docx|md|markdown|mdown|mkd|txt)$/i;
+// (Ross Note V9 1.10.0: e-books too, to read and mark up, as RossDraft and RW-Draft do)
+const DOC_RE = ED.project ? /\.(docx|rtf|epub|md|markdown|mdown|mkd|txt)$/i : /\.(docx|epub|md|markdown|mdown|mkd|txt)$/i;
 // RossDraft 1.0.2: "Open a Document…" takes RTF too (and says what it takes)
 const DOC_WHAT = ED.project ? "a Word document (.docx), an RTF document (.rtf), an e-book (.epub) or a Markdown note (.md)" :
-  "a Word document (.docx) or a Markdown note (.md)";
-const OPEN_DOC = ED.project ? "Open a Document…" : "Open a Word Document…";
+  "a Word document (.docx), an e-book (.epub) or a Markdown note (.md)";
+const OPEN_DOC = ED.project ? "Open a Document…" : "Open a Word Document or E-book…";
 let docDir = null;      // the folder a document was chosen from (an RTF's original is kept beside it)
 
 // File ▸ Open a Word Document or Note…: Android's file picker, showing every file (it often doesn't know a
 // synced .docx or .md for what it is, and would grey it out). Where that picker isn't there or won't
 // open: the folder picker (which works wherever RossNotes does), then the Word and Markdown files in it.
 async function chooseWordDoc() {
-  toast(ED.project ? "Choose the document (Word, RTF, e-book or Markdown)…" : "Choose the Word document or Markdown note…", 8000);
+  toast(ED.project ? "Choose the document (Word, RTF, e-book or Markdown)…" : "Choose the Word document, e-book or Markdown note…", 8000);
   let fh = null;
   docDir = null;
   if (window.showOpenFilePicker) {
@@ -1762,7 +1763,7 @@ async function chooseDocInFolder() {
   names.sort((x, y) => x.localeCompare(y, undefined, { sensitivity: "base" }));
   if (!names.length) {
     dialog("Open a Word Document or Note", ED.project ? `There are no Word, RTF, e-book or Markdown documents in “${dir.name}”.` :
-      `There are no Word documents (.docx) or Markdown notes (.md) in “${dir.name}”.`);
+      `There are no Word documents (.docx), e-books (.epub) or Markdown notes (.md) in “${dir.name}”.`);
     return null;
   }
   const box = document.createElement("div");
@@ -1791,7 +1792,7 @@ async function openDocFile(fh, ask = false) {
   // RossDraft 1.5: an e-book, opened to read (epub.js)
   if (/\.epub$/i.test(fh.name)) {
     if (ask) { try { if (fh.requestPermission) await fh.requestPermission({ mode: "read" }); } catch (e) { /* read as it may */ } }
-    const EP = await import("./epub.js?v=1.9.22-d1.21.1");
+    const EP = await import("./epub.js?v=1.9.22-d1.22.0");
     const st = new EP.EpubStore(fh);
     const r = await openProject(null, fh.name, st, fh);
     if (S.store === st) await bookOpened(st, fh);      // (1.10.0) its highlights, comments, bookmarks, your place
@@ -1815,7 +1816,7 @@ async function openDocFile(fh, ask = false) {
 async function openRtfFile(fh, ro) {
   let got = null;
   try {
-    const R = await import("./rtf.js?v=1.9.22-d1.21.1");
+    const R = await import("./rtf.js?v=1.9.22-d1.22.0");
     got = R.readRtf(new Uint8Array(await (await fh.getFile()).arrayBuffer()));
   } catch (e) { got = null; }
   if (!got || !got.comments || !got.comments.length) return openMdFile(fh, ro, "rtf");
@@ -1856,7 +1857,7 @@ async function rtfToWord(got, base, dir) {
   let blob = await W.writeDocx(lines, async () => null, base, (got.look && got.look.font) || "Cambria", {});
   const first = lines.find((ln) => ln.runs.some((r) => (r.t || "").trim()));
   const title = first ? first.runs.map((r) => r.t || "").join("") : "";
-  const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.21.1");
+  const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.22.0");
   blob = await exportComments(await blob.arrayBuffer(), [{ title, comments: got.comments }]);
   const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   let h = null;
@@ -2771,7 +2772,7 @@ async function showPdfIn(pane) {
   pane.pdfbox.hidden = false;
   pane.page.hidden = true;
   try {
-    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.21.1"), { after: 400 });
+    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.22.0"), { after: 400 });
     const v = await R.showPdf(pane.pdfbox, f, { share: sharePdf, save: saveFile, ask, toast, author: pdfAuthor, wordDoc: pdfWordDoc,
       saveBack: S.store.writePdf ? async (bytes) => { await S.store.writePdf(n, bytes); return n.title(); } : null });
     if (pane.note !== n) { v.destroy(); return; }
@@ -2812,7 +2813,7 @@ async function openSlides(file) {
   let bytes;
   try {
     bytes = await busy(`Reading the slides of “${file.name}”…`, async (say) => {
-      const P = await import("./pptx.js?v=1.9.22-d1.21.1");
+      const P = await import("./pptx.js?v=1.9.22-d1.22.0");
       return P.pptxToPdf(await file.arrayBuffer(), { onProgress: (k, n) => say(`Reading the slides of “${file.name}”… ${k} of ${n}`) });
     }, { after: 0 });
   } catch (e) {
@@ -2850,7 +2851,7 @@ async function openPdfReader(file, handle = null) {
   document.body.classList.add("reading");
   $("reader").hidden = false;
   try {
-    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.21.1"), { after: 400 });
+    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.22.0"), { after: 400 });
     reader = await R.showPdf(box, file, { share: sharePdf, save: saveFile, ask, toast, close: closeReader,
       author: pdfAuthor, saveBack: handle ? (bytes) => writeBack(handle, bytes) : null, wordDoc: pdfWordDoc });
     reader.file = file;
@@ -2961,10 +2962,10 @@ async function sharePdf(file) {
 // File ▸ Export Project… (as Ross Writer's): a Ross Writer project (a copy; from Scrivener, one made from it),
 // readable folders, or a Scrivener project (export.js). The project itself is never changed.
 async function exportProject() {
-  if (!draftOn()) { toast("Export Project is for a Ross Writer or Scrivener project: open one first."); return; }
+  if (!draftOn() && !bookOn()) { toast("Export Project is for a Ross Writer or Scrivener project, or an e-book: open one first."); return; }
   if (!window.showDirectoryPicker) { dialog("Export Project", "This browser can't make folders on this device."); return; }
   await flushSave();
-  const X = await import("./export.js?v=1.9.22-d1.21.1");
+  const X = await import("./export.js?v=1.9.22-d1.22.0");
   const scr = !!(S.store.isScriv || S.store.isEpub);
   const box = document.createElement("div");
   box.className = "choose";
@@ -2992,7 +2993,7 @@ async function exportProject() {
   return exportProjectTo(kind, where);
 }
 async function exportProjectTo(kind, where) {
-  const X = await import("./export.js?v=1.9.22-d1.21.1");
+  const X = await import("./export.js?v=1.9.22-d1.22.0");
   let got;
   try {
     got = await busy("Exporting…", (say) => queue(async () => {
@@ -4777,9 +4778,9 @@ document.addEventListener("keydown", (e) => {
   else if (c && !e.shiftKey && (k === "f" || k === "F")) fn = () => openFind(false);
   else if (c && !e.shiftKey && (k === "h" || k === "H")) fn = () => openFind(true);
   else if (k === "F3" && e.shiftKey && ED.project) fn = () => changeCase();
-  else if (c && e.shiftKey && !e.altKey && (k === "S" || k === "s") && ED.project) fn = saveAs;
+  else if (c && e.shiftKey && !e.altKey && (k === "S" || k === "s")) fn = saveAs;        // (V9 1.10.0 too)
   else if (k === "F3" && e.shiftKey && c && ED.project) fn = () => findGo(true);
-  else if (k === "F5" && c && e.shiftKey && ED.project) fn = insertBookmark;
+  else if (k === "F5" && c && e.shiftKey && (ED.project || bookOn())) fn = insertBookmark;
   else if (k === "F3") fn = () => findGo(e.shiftKey);
   else if (k === "Escape" && PV.on && !openMenu && $("dialog").hidden) fn = closePreview;
   else if (k === "Escape" && !$("findbar").hidden && !openMenu && $("dialog").hidden) fn = closeFind;
@@ -5178,7 +5179,7 @@ function menuItemsAll(name) {
       { label: "Choose Another Folder…", fn: chooseAnotherFolder, off: !window.showDirectoryPicker },
       ...(s.lastProject && !(S.store && S.store.isProject && !S.store.isDoc && S.store.fileName === s.lastProject.file)
         ? [{ label: `Reopen “${s.lastProject.name}”`, fn: reopenProject }] : []),
-      { label: ED.project ? "Open a Document (Word, RTF, E-book, Markdown)…" : "Open a Word Document or Note…", fn: chooseWordDoc, off: !window.showOpenFilePicker && !window.showDirectoryPicker },
+      { label: ED.project ? "Open a Document (Word, RTF, E-book, Markdown)…" : "Open a Word Document, E-book or Note…", fn: chooseWordDoc, off: !window.showOpenFilePicker && !window.showDirectoryPicker },
       { label: "Open a PDF or PowerPoint to Read…", fn: choosePdf, reader: true },
       ...(reader ? [{ label: "Close the PDF", fn: closeReader, reader: true }] : []),
       ...(s.lastDoc && !(S.store && S.store.isDoc) ? [{ label: `Reopen “${s.lastDoc.name}”`, fn: reopenDoc }] : []),
@@ -5188,13 +5189,14 @@ function menuItemsAll(name) {
       { label: "Import a Notebook (NoteCase Pro, FeatherNotes)…", fn: () => $("file-book").click(), off: !!(S.store && (S.store.isDoc || S.store.isProject)) },
       { label: "Import a NobleNote Folder…", fn: () => importNoble(), off: !!(S.store && (S.store.isDoc || S.store.isProject)) },
       { label: "Import a Ross Writer Project as Notes…", fn: () => importProject(), off: !!(S.store && (S.store.isDoc || S.store.isProject)) },
-      ...(ED.project ? [{ label: "Save As…", fn: saveAs, keys: "Ctrl+Shift+S", off: !n }] : []),
+      { label: "Save As…", fn: saveAs, keys: "Ctrl+Shift+S", off: !n },
       { label: "Export as Word…", fn: () => exportNotes("word"), off: !n },
       { label: "Export as PDF…", fn: () => exportNotes("pdf"), off: !n },
       { label: "Export as Markdown…", fn: () => exportNotes("md"), off: !n },
       ...(bookOn() ? [{ label: "Export Highlights and Comments…", fn: exportBookMarks }] : []),
       ...(ED.project ? [{ label: "Save As RTF…", fn: () => exportNotes("rtf"), off: !n }] : []),
-      ...(draftOn() ? [{ label: "Compile…", fn: compileDialog, keys: "Ctrl+Alt+E" }, { label: "Export Project…", fn: exportProject }] : []),
+      ...(draftOn() ? [{ label: "Compile…", fn: compileDialog, keys: "Ctrl+Alt+E" }, { label: "Export Project…", fn: exportProject }]
+        : bookOn() ? [{ label: "Export Project… (the book as a project to edit)", fn: exportProject }] : []),
       ...(S.store && S.store.isRtf && S.store.keptWhere === "RossDraft" ? [{ label: "Save the Original RTF…", fn: () => saveOriginalRtf() }] : []),
       "-",
       { label: "Email or Share This Note…", fn: () => shareNote(), off: !n },
@@ -5721,7 +5723,7 @@ function hideToast() { $("toast").hidden = true; }
 
 // ------------------------------------------------------------------ Word in; Word, PDF and Markdown out
 let wordio = null;
-async function wordModule() { return wordio || (wordio = await import("./wordio.js?v=1.9.22-d1.21.1")); }
+async function wordModule() { return wordio || (wordio = await import("./wordio.js?v=1.9.22-d1.22.0")); }
 
 $("file-docx").addEventListener("change", async (e) => {
   if (S.newProjectWord && e.target.files[0] && S.store && S.store.isProject) {
@@ -5869,7 +5871,7 @@ async function importNoble(dir = null) {
 }
 
 async function importNobleNow(dir, say) {
-  const NB = await import("./notebooks.js?v=1.9.22-d1.21.1");
+  const NB = await import("./notebooks.js?v=1.9.22-d1.22.0");
   let got;
   try { got = await NB.readNobleFolder(dir, (k) => say(`Reading “${dir.name}”: ${k} notes…`)); } catch (e) {
     dialog("Import a NobleNote Folder", "Couldn't read that folder: " + (e.message || e));
@@ -5941,7 +5943,7 @@ async function importNotebook(file) {
 
 async function importNotebookNow(file, say) {
   await flushSave();
-  const NB = await import("./notebooks.js?v=1.9.22-d1.21.1");
+  const NB = await import("./notebooks.js?v=1.9.22-d1.22.0");
   const W = await wordModule();
   say("Reading " + file.name + "…");
   await breathe();
@@ -6145,7 +6147,7 @@ async function newProject(opts = null) {
 }
 
 async function newScrivener(where, title, start, opts) {
-  const SV = await import("./scriv.js?v=1.9.22-d1.21.1");
+  const SV = await import("./scriv.js?v=1.9.22-d1.22.0");
   let made;
   try { made = await busy(`Making “${title}”…`, () => SV.makeScrivener(where, title), { after: 0 }); } catch (e) {
     dialog("New Scrivener Project", `Couldn't make the project in “${where.name}”.\n\n${(e && e.message) || e}`);
@@ -6182,7 +6184,7 @@ async function newScrivener(where, title, start, opts) {
 
 // RossDraft keeps a zip of a Scrivener project before its first save each visit (the last 10): one saved out
 async function scrivBackups() {
-  const SV = await import("./scriv.js?v=1.9.22-d1.21.1");
+  const SV = await import("./scriv.js?v=1.9.22-d1.22.0");
   const list = await SV.listBackups();
   if (!list.length) { dialog("Scrivener Backups", "None yet. Before RossDraft first saves into a Scrivener project each time you open it, it keeps a zip of the whole project here (the last 10)."); return; }
   const box = document.createElement("div");
@@ -6221,7 +6223,7 @@ async function importProject(dir = null, opts = null) {
   await flushSave();
   dir = dir || await chooseProjectFolder();
   if (!dir) return null;
-  const RW = await busy("Looking in “" + dir.name + "”…", () => import("./rwimport.js?v=1.9.22-d1.21.1"), { after: 0 });
+  const RW = await busy("Looking in “" + dir.name + "”…", () => import("./rwimport.js?v=1.9.22-d1.22.0"), { after: 0 });
   let names;
   try { names = await busy("Looking in “" + dir.name + "”…", () => RW.projectFiles(dir), { after: 0 }); } catch (e) {
     dialog("Import a Ross Writer Project", "Couldn't look in that folder: " + (e.message || e));
@@ -6536,7 +6538,7 @@ async function wordBlob(notes, pages, name, parts = null) {
 // old ones included. An RTF document that's open keeps its own font, size and page.
 async function rtfBlob(notes, pages, name, parts = null) {
   parts = parts || await joinedParts(notes, []);
-  const R = await import("./rtf.js?v=1.9.22-d1.21.1");
+  const R = await import("./rtf.js?v=1.9.22-d1.22.0");
   const { lines, notes: fnotes } = await exportLines(notes, pages, parts);
   const bytes = async (img) => {
     try { return new Uint8Array(await (await S.store.pictureFile(img.target)).arrayBuffer()); } catch (e) {
@@ -6628,7 +6630,7 @@ async function exportNotes(kind) {
     let blob = await busy("Making the Word document…", () => wordBlob(notes, pages, name, parts), { after: 0 });
     if (withComments) {
       // the comments into it, each on its words in its note's part (wordpatch.exportComments)
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.21.1");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.22.0");
       blob = await busy("Putting the comments in…", async () => exportComments(await blob.arrayBuffer(),
         notes.map((x) => ({ title: x.title(), comments: x.comments || [] }))), { after: 0 });
     }
@@ -7519,7 +7521,7 @@ function goTo() {
     ...(S.store ? S.store.all() : []).map((n) => ({ label: n.title(), hint: n.ancestors().reverse().map((a) => a.title()).join(" › "), go: () => openNote(n) })),
   ];
   // RossDraft 1.7.0: the project's bookmarks too (Word's own, in the scenes' files), found as the list shows
-  if (ED.project && S.store && typeof S.store.bookmarks === "function") {
+  if ((ED.project || bookOn()) && S.store && typeof S.store.bookmarks === "function") {
     (async () => {
       const st = S.store;
       await new Promise((ok) => setTimeout(ok, 0));          // (the list is on the screen by then)
@@ -8249,20 +8251,28 @@ function toggleClassic() {
 }
 
 // ------------------------------------------------------------------ RossDraft 1.6.0: the Outline (as Ross Writer's)
-// The headings of the scene or document in front of you, as a tree, in the side under the list (Ctrl+Alt+O;
-// View ▸ Outline). Click one to go there; it follows the caret; drag one to move its whole section (to before
-// another heading, or after its section); right-click: Move Up, Move Down, Promote, Demote. On a page of several
-// scenes, each scene's headings under its name. Ctrl+Z puts back the last move. RossDraft only (ED.project).
-const OL = { el: null, split: null, list: null, empty: null, rows: [], timer: 0, ftimer: 0, drag: null, undo: null };
+// The headings of the scene or document in front of you, as a tree (Ctrl+Alt+O; View ▸ Outline). Click one to go
+// there; it follows the caret; drag one to move its whole section (to before another heading, or after its section);
+// right-click: Move Up, Move Down, Promote, Demote. On a page of several scenes, each scene's headings under its name.
+// Ctrl+Z puts back the last move. RossDraft and RW-Draft (ED.project), for a project's scenes and a document alike.
+// 1.22.0 (Ross Writer 8.19.0's): the Outline shares the list's place as a tab (Project | Outline), one or the other;
+// its branches open and close (▾ ▸), remembered for each document; Show Levels (Heading 1 only, 1-2, 1-3 at first,
+// all); several headings chosen (Ctrl-click, Shift-click, or the right-click's Choose This Too) are dragged together
+// in their order, copied (Ctrl+C), saved as a document of their own (and opened, if you like); right-click
+// Split into Project / Split into Scrivener Project makes a project of a copy of the document.
+const OL = { el: null, split: null, list: null, empty: null, rows: [], timer: 0, ftimer: 0, drag: null, undo: null,
+  tabs: null, chosen: new Set(), anchor: null };
 function outlineOn() { return ED.project && !!S.settings.outline; }
+function olTab() { return outlineOn() && S.settings.olTab !== "list" ? "outline" : "list"; }
 function olText(d) { return ed.lineText(d).split(md.OBJ).join("").trim(); }
 function olLevel(d) { const k = d && d.dataset ? d.dataset.kind || "" : ""; return /^h[1-6]$/.test(k) ? +k[1] : 0; }
+function olMax() { const v = S.settings.olLevels; return v === 0 || v === 1 || v === 2 || v === 3 ? v : 3; }
 
 function buildOutline() {
   if (!ED.project || OL.el) return;
+  // (kept for the layout code; since 1.22.0 the Outline has the panel to itself, so the divider never shows)
   const split = document.createElement("div");
   split.id = "olsplit";
-  split.title = "Drag to give the outline more or less room";
   const box = document.createElement("section");
   box.id = "outline";
   box.setAttribute("aria-label", "Outline");
@@ -8270,55 +8280,54 @@ function buildOutline() {
   head.className = "olhead";
   const t = document.createElement("span");
   t.textContent = "Outline";
+  const lv = document.createElement("button");
+  lv.type = "button";
+  lv.className = "olx ollv";
+  lv.addEventListener("mousedown", (e) => e.preventDefault());
+  lv.onclick = () => showMenu(lv, olLevelItems());
   const x = document.createElement("button");
   x.type = "button";
   x.className = "olx";
   x.textContent = "✕";
-  x.title = "Hide the outline (Ctrl+Alt+O)";
+  x.title = "Close the outline (Ctrl+Alt+O)";
   x.addEventListener("mousedown", (e) => e.preventDefault());
   x.onclick = toggleOutline;
-  // RossDraft 1.7.1: the scene list above it, hidden or shown (the Outline then has the whole panel)
-  const tb = document.createElement("button");
-  tb.type = "button";
-  tb.className = "olx oltree";
-  tb.addEventListener("mousedown", (e) => e.preventDefault());
-  tb.onclick = toggleTree;
   const btns = document.createElement("span");
-  btns.append(tb, x);
+  btns.append(lv, x);
   head.append(t, btns);
-  Object.assign(OL, { treeBtn: tb });
+  Object.assign(OL, { lvBtn: lv });
   const list = document.createElement("div");
   list.className = "ollist";
   list.setAttribute("role", "tree");
+  list.tabIndex = 0;
   const empty = document.createElement("div");
   empty.className = "olempty";
   empty.hidden = true;
   box.append(head, list, empty);
   box.hidden = split.hidden = true;
+  // the tabs: Project (the list) | Outline, at the top of the panel; one shows at a time
+  const tabs = document.createElement("div");
+  tabs.id = "sidetabs";
+  tabs.setAttribute("role", "tablist");
+  tabs.hidden = true;
+  for (const [k, label] of [["list", "Project"], ["outline", "Outline"]]) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.tab = k;
+    b.setAttribute("role", "tab");
+    b.textContent = label;
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.onclick = () => setOlTab(k);
+    tabs.appendChild(b);
+  }
+  $("side").insertBefore(tabs, $("side").firstChild);
   $("side").insertBefore(split, $("count"));
   $("side").insertBefore(box, $("count"));
-  Object.assign(OL, { el: box, split, list, empty });
-  // the divider between the list and the outline
-  split.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    split.setPointerCapture(e.pointerId);
-    split.classList.add("on");
-    const side = $("side").getBoundingClientRect();
-    const move = (ev) => {
-      const h = Math.round(side.bottom - ev.clientY - ($("count").offsetHeight || 0));
-      S.settings.outlineH = Math.max(90, Math.min(side.height - 140, h));
-      box.style.height = S.settings.outlineH + "px";
-    };
-    const up = () => { split.classList.remove("on"); split.removeEventListener("pointermove", move); saveSettings(); };
-    split.addEventListener("pointermove", move);
-    split.addEventListener("pointerup", up, { once: true });
-    split.addEventListener("pointercancel", up, { once: true });
-  });
-  split.addEventListener("dblclick", () => { delete S.settings.outlineH; saveSettings(); sizeOutline(); });
+  Object.assign(OL, { el: box, split, list, empty, tabs });
   // the page changes: the outline follows (a moment after typing stops)
-  const mo = new MutationObserver(() => { if (outlineOn() && !OL.drag) { clearTimeout(OL.timer); OL.timer = setTimeout(renderOutline, 350); } });
+  const mo = new MutationObserver(() => { if (olTab() === "outline" && !OL.drag) { clearTimeout(OL.timer); OL.timer = setTimeout(renderOutline, 350); } });
   for (const q of P) mo.observe(q.page, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["data-kind"] });
-  document.addEventListener("selectionchange", () => { if (outlineOn()) { clearTimeout(OL.ftimer); OL.ftimer = setTimeout(followOutline, 120); } });
+  document.addEventListener("selectionchange", () => { if (olTab() === "outline") { clearTimeout(OL.ftimer); OL.ftimer = setTimeout(followOutline, 120); } });
   // Ctrl+Z straight after a move: put it back
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "z" || e.key === "Z") && undoOutline()) {
@@ -8326,6 +8335,10 @@ function buildOutline() {
       e.stopImmediatePropagation();
     }
   }, true);
+  // Ctrl+C in the outline: the chosen sections (or the one marked)
+  list.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "c" || e.key === "C")) { e.preventDefault(); olCopy(); }
+  });
   // dropping
   list.addEventListener("dragover", (e) => {
     if (!OL.drag) return;
@@ -8345,56 +8358,68 @@ function buildOutline() {
     if (!r) return;
     const after = r.classList.contains("dropafter");
     r.classList.remove("dropbefore", "dropafter");
-    const src = OL.drag.item, dst = OL.rows[+r.dataset.i];
+    const drag = OL.drag, dst = OL.rows[+r.dataset.i];
     OL.drag = null;
-    outlineMove(src, dst, after);
+    if (drag.items && drag.items.length > 1) outlineMoveMany(drag.items, dst, after);
+    else outlineMove(drag.item, dst, after);
   });
 }
 
 function sizeOutline() {
   if (!OL.el) return;
-  const sideH = $("side").clientHeight || window.innerHeight;
-  const h = S.settings.outlineH || Math.round(sideH * 0.42);
-  OL.el.style.height = Math.max(90, Math.min(Math.max(120, sideH - 140), h)) + "px";
+  OL.el.style.height = "";          // (1.22.0) the Outline fills the panel under its tab
 }
 
-// RossDraft 1.7.1 (Jacob): the scene list on or off (View ▸ Show the Scene List, Ctrl+Alt+B, or the button in the
-// Outline's heading). Off, the Outline fills the panel; turning the list off turns the Outline on (the panel is never
-// empty), and turning the Outline off brings the list back. Kept in the settings.
-function treeHidden() { return ED.project && !!S.settings.treeOff && outlineOn(); }
-function applyTree() {
-  const off = treeHidden();
-  document.body.classList.toggle("notree", off);
-  if (OL.treeBtn) {
-    OL.treeBtn.textContent = off ? "☰ List" : "☰";
-    OL.treeBtn.title = off ? "Show the scene list (Ctrl+Alt+B)" : "Hide the scene list: the Outline fills the panel (Ctrl+Alt+B)";
-    OL.treeBtn.classList.toggle("on", off);
-  }
-}
-function toggleTree() {
+// the tab in front: the list (Project) or the Outline
+function setOlTab(k) {
   if (!ED.project) return;
   buildOutline();
-  const hide = !treeHidden();
-  S.settings.treeOff = hide;
-  if (hide) S.settings.outline = true;
+  if (k === "outline" && !S.settings.outline) S.settings.outline = true;
+  S.settings.olTab = k;
   if ($("app").classList.contains("app-narrow")) S.sideOpenNarrow = true;
   else S.settings.list = true;
   saveSettings();
   layout();
   renderOutline();
-  toast(hide ? "Scene list hidden: Ctrl+Alt+B brings it back" : "Scene list shown", 1600);
+  if (k === "outline" && OL.list) OL.list.focus({ preventScroll: true });
+}
+
+// RossDraft 1.7.1 / 1.22.0: Ctrl+Alt+B (View ▸ Show the Scene List): with the Outline open, its tab and the list's
+// change places
+function treeHidden() { return ED.project && olTab() === "outline"; }
+function applyTree() {
+  const on = outlineOn();
+  document.body.classList.toggle("notree", treeHidden());
+  if (OL.tabs) {
+    OL.tabs.hidden = !on;
+    OL.tabs.firstChild.textContent = draftOn() ? "Project" : "List";
+    for (const b of OL.tabs.children) { const cur = b.dataset.tab === olTab(); b.classList.toggle("on", cur); b.setAttribute("aria-selected", cur ? "true" : "false"); }
+  }
+}
+function toggleTree() {
+  if (!ED.project) return;
+  // (as before: with the Outline closed, the list makes way for it; with it open, the tabs change places)
+  setOlTab(outlineOn() && olTab() === "outline" ? "list" : "outline");
+  toast(treeHidden() ? "The Outline in front: Ctrl+Alt+B brings the list back" : "The list in front: Ctrl+Alt+B brings the Outline back", 1600);
 }
 
 function toggleOutline() {
   if (!ED.project) return showHeadings();
   buildOutline();
+  if (outlineOn() && olTab() === "list") return setOlTab("outline");     // behind its tab: brought forward
   S.settings.outline = !S.settings.outline;
-  if (!S.settings.outline) S.settings.treeOff = false;
+  S.settings.olTab = "outline";
   if (S.settings.outline && !$("app").classList.contains("app-narrow") && !S.settings.list) S.settings.list = true;
   if (S.settings.outline && $("app").classList.contains("app-narrow")) S.sideOpenNarrow = true;
   saveSettings();
   layout();
   renderOutline();
+}
+
+function olLevelItems() {
+  const now = olMax();
+  return [["Heading 1 only", 1], ["Headings 1 and 2", 2], ["Headings 1, 2 and 3", 3], ["All headings", 0]]
+    .map(([label, v]) => ({ label, on: v === now, fn: () => { S.settings.olLevels = v; saveSettings(); renderOutline(); } }));
 }
 
 // a heading's section: the heading and what follows, up to the next heading as high or higher (or the next scene)
@@ -8410,34 +8435,73 @@ function olSection(h) {
   return out;
 }
 
+// the closed branches, for each document (its key), by "level|words|n"
+function olDocKey() { const n = A.note; return n && typeof n.key === "function" ? String(n.key()) : ""; }
+function olClosed() {
+  const all = S.settings.olClosed || (S.settings.olClosed = {});
+  const k = olDocKey();
+  return new Set(all[k] || []);
+}
+function olSetClosed(set) {
+  const all = S.settings.olClosed || (S.settings.olClosed = {});
+  const k = olDocKey();
+  if (!k) return;
+  delete all[k];
+  if (set.size) all[k] = [...set];
+  const keys = Object.keys(all);
+  while (keys.length > 60) delete all[keys.shift()];          // the last 60 documents
+  saveSettings();
+}
+
 function renderOutline() {
   if (!ED.project) return;
   buildOutline();
   const on = outlineOn();
-  OL.el.hidden = OL.split.hidden = !on;
+  const front = on && olTab() === "outline";
+  OL.el.hidden = !front;
+  OL.split.hidden = true;
   applyTree();
-  if (!on) return;
+  if (!front) return;
   sizeOutline();
   const p = A, pg = p.page;
   const keep = OL.list.scrollTop;
   const rows = [];
+  const max = olMax();
   if (p.note && pg.dataset.loaded !== "0") {
     if (p.joined) rows.push({ scene: p.joined[0], part: 0, el: null });
     let part = 0;
+    const seen = new Map();
     for (const c of pg.children) {
       if (c.classList.contains("jdiv")) { part++; rows.push({ scene: p.joined && p.joined[part], part, el: c }); continue; }
       // a scene's first line (its title) is listed too, as Word keeps it as a heading; it stays where it is
       const title = c.classList.contains("title");
       if (title && p.joined) continue;                       // (the scene's name above stands for it)
       const lvl = olLevel(c) || (title ? 1 : 0);
-      if (!lvl) continue;
+      if (!lvl || (max && lvl > max && !title)) continue;
       const text = olText(c);
-      if (text) rows.push({ lvl, text, el: c, part, title });
+      if (!text) continue;
+      const base = part + "|" + lvl + "|" + text;
+      seen.set(base, (seen.get(base) || 0) + 1);
+      rows.push({ lvl, text, el: c, part, title, key: base + "|" + seen.get(base) });
     }
   }
   const hs = rows.filter((r) => r.lvl);
   const top = Math.min(...hs.map((r) => r.lvl), 9);
   const ro = pg.contentEditable === "false";
+  // which rows have headings under them, and which are inside a closed branch
+  const closed = olClosed();
+  const stack = [];
+  rows.forEach((r, i) => {
+    if (r.scene !== undefined) { stack.length = 0; r.hidden = false; return; }
+    if (r.title && !p.joined) { r.hidden = false; return; }      // the document's own title line: always shown
+    while (stack.length && stack[stack.length - 1].lvl >= r.lvl) stack.pop();
+    r.hidden = stack.some((x) => closed.has(x.key));
+    if (stack.length) stack[stack.length - 1].kids = true;
+    stack.push(r);
+    r.i = i;
+  });
+  // chosen headings that are gone (moved away, deleted) are forgotten
+  for (const el of [...OL.chosen]) if (!rows.some((r) => r.el === el)) OL.chosen.delete(el);
   OL.rows = rows;
   OL.list.textContent = "";
   rows.forEach((r, i) => {
@@ -8446,38 +8510,192 @@ function renderOutline() {
     d.dataset.i = String(i);
     d.setAttribute("role", "treeitem");
     const text = r.scene !== undefined ? (r.scene ? r.scene.title() : "Scene " + (r.part + 1)) : r.text;
-    d.textContent = text;
+    const tw = document.createElement("span");
+    tw.className = "oltw";
+    const lbl = document.createElement("span");
+    lbl.className = "ollbl";
+    lbl.textContent = text;
+    d.append(tw, lbl);
     d.title = text;
-    const indent = r.scene !== undefined ? 0 : (r.lvl - top) * 14 + (p.joined ? 12 : 0);
-    d.style.paddingLeft = 10 + indent + "px";
+    if (r.kids) {
+      const shut = closed.has(r.key);
+      tw.textContent = shut ? "▸" : "▾";
+      tw.title = shut ? "Show the headings under it" : "Hide the headings under it";
+      d.setAttribute("aria-expanded", shut ? "false" : "true");
+      tw.addEventListener("mousedown", (e) => e.preventDefault());
+      tw.onclick = (e) => { e.stopPropagation(); olToggleBranch(r); };
+    }
+    const indent = r.scene !== undefined ? 0 : (r.lvl - top) * 16 + (p.joined ? 12 : 0);
+    d.style.paddingLeft = 4 + indent + "px";
     if (r.title) d.classList.add("oltitle");
+    if (r.hidden) d.hidden = true;
+    if (r.el && OL.chosen.has(r.el)) d.classList.add("chosen");
     if (r.lvl && !ro && !r.title) {
       d.draggable = true;
       d.addEventListener("dragstart", (e) => {
-        OL.drag = { item: r, row: d };
+        const items = OL.chosen.has(r.el) && OL.chosen.size > 1 ? olChosenItems() : null;
+        OL.drag = { item: r, row: d, items };
         e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", r.text);
+        e.dataTransfer.setData("text/plain", items ? items.map((x) => x.text).join("\n") : r.text);
         d.classList.add("dragging");
+        if (items) for (const x of items) if (x.row) x.row.classList.add("dragging");
       });
-      d.addEventListener("dragend", () => { d.classList.remove("dragging"); OL.drag = null; });
+      d.addEventListener("dragend", () => { for (const x of OL.list.querySelectorAll(".dragging")) x.classList.remove("dragging"); OL.drag = null; });
     }
-    d.addEventListener("click", () => olGo(r));
+    d.addEventListener("mousedown", (e) => { if (e.shiftKey) e.preventDefault(); });
+    d.addEventListener("click", (e) => {
+      if (r.lvl && !r.title && (e.ctrlKey || e.metaKey || e.shiftKey)) { e.preventDefault(); olChooseClick(r, e); return; }
+      if (OL.chosen.size) olChoose(null);
+      OL.anchor = r.el;
+      olGo(r);
+    });
     d.addEventListener("contextmenu", (e) => { e.preventDefault(); if (r.lvl) olMenu(r, d); });
     r.row = d;
     OL.list.appendChild(d);
   });
   const none = !hs.some((r) => !r.title);
   OL.empty.hidden = !none;
-  OL.empty.textContent = !p.note ? "Open a scene and its headings are listed here." :
+  OL.empty.textContent = !p.note ? "Open a scene or a document and its headings are listed here." :
     "No headings yet.\n\nUse H1, H2 and H3 (Ctrl+1, 2, 3) on chapter and section titles and they will be listed here.\n\n" +
     "Drag a heading to move its whole section.";
+  const lvl = olMax();
+  OL.lvBtn.textContent = lvl ? "H1" + (lvl > 1 ? "–" + lvl : "") + " ▾" : "All ▾";
+  OL.lvBtn.title = "Show Levels: which headings are listed";
   OL.list.scrollTop = keep;
   followOutline();
 }
 
+function olToggleBranch(r) {
+  const s = olClosed();
+  if (s.has(r.key)) s.delete(r.key); else s.add(r.key);
+  olSetClosed(s);
+  renderOutline();
+}
+function olAllBranches(open) {
+  const s = open ? new Set() : new Set(OL.rows.filter((r) => r.kids).map((r) => r.key));
+  olSetClosed(s);
+  renderOutline();
+}
+
+// ---- several headings chosen (1.22.0)
+function olChosenItems() {
+  // in the page's order, leaving out any inside another chosen one (it goes with it)
+  const picked = OL.rows.filter((r) => r.el && r.lvl && !r.title && OL.chosen.has(r.el));
+  const out = [];
+  let cover = new Set();
+  for (const r of picked) {
+    if (cover.has(r.el)) continue;
+    out.push(r);
+    for (const n of olSection(r.el)) cover.add(n);
+  }
+  return out;
+}
+function olChoose(r, add = false) {
+  if (!add) OL.chosen.clear();
+  if (r && r.el) { if (add && OL.chosen.has(r.el)) OL.chosen.delete(r.el); else OL.chosen.add(r.el); }
+  for (const x of OL.rows) if (x.row) x.row.classList.toggle("chosen", !!x.el && OL.chosen.has(x.el));
+}
+function olChooseClick(r, e) {
+  if (e.shiftKey && OL.anchor) {
+    const vis = OL.rows.filter((x) => x.el && x.lvl && !x.title && !x.hidden);
+    const a = vis.findIndex((x) => x.el === OL.anchor), b = vis.indexOf(r);
+    if (a >= 0 && b >= 0) {
+      if (!(e.ctrlKey || e.metaKey)) OL.chosen.clear();
+      for (let k = Math.min(a, b); k <= Math.max(a, b); k++) OL.chosen.add(vis[k].el);
+      olChoose(null, true);
+      return;
+    }
+  }
+  if (!OL.chosen.size && OL.anchor && OL.anchor !== r.el && OL.rows.some((x) => x.el === OL.anchor && x.lvl && !x.title)) OL.chosen.add(OL.anchor);
+  olChoose(r, true);
+  OL.anchor = r.el;
+}
+function olItemsFor(r) {
+  if (r && OL.chosen.has(r.el) && OL.chosen.size > 1) return olChosenItems();
+  return r ? [r] : olChosenItems();
+}
+// the lines of the chosen sections, as the page holds them
+function olLinesOf(items) {
+  const lines = [];
+  for (const r of items) for (const n of olSection(r.el)) if (n.classList.contains("ln")) lines.push(ed.readLine(n));
+  return lines;
+}
+function olDescribe(items) { return items.length === 1 ? `“${items[0].text.slice(0, 40)}”` : items.length + " sections"; }
+
+async function olCopy(r = null) {
+  const items = r ? olItemsFor(r) : (OL.chosen.size ? olChosenItems() : OL.rows.filter((x) => x.row && x.row.classList.contains("cur") && x.lvl && !x.title));
+  if (!items.length) { toast("Choose a heading first."); return false; }
+  const W = await wordModule();
+  const lines = W.fromNoteLines(olLinesOf(items));
+  try {
+    await navigator.clipboard.write([new ClipboardItem({
+      "text/html": new Blob([W.htmlText(lines)], { type: "text/html" }),
+      "text/plain": new Blob([W.plainText(lines)], { type: "text/plain" }),
+    })]);
+  } catch (e) {
+    try { await navigator.clipboard.writeText(W.plainText(lines)); } catch (e2) { toast("Couldn't copy here."); return false; }
+  }
+  toast(`Copied ${olDescribe(items)}, headings and all.`);
+  return true;
+}
+
+// the chosen sections as a document of their own: a Word file saved where you choose; open: then worked on
+async function olSaveSections(r, open = false) {
+  const items = olItemsFor(r);
+  if (!items.length) return null;
+  const n = A.note;
+  await flushSave();
+  const name = md.safeName(items.length === 1 ? items[0].text : (n && n.title ? n.title() + " (sections)" : "Sections"));
+  const text = md.serialize(olLinesOf(items), { dir: [] });
+  const blob = await busy("Making the document…", () => wordBlob(n ? [n] : [], false, name, [[n, text]]), { after: 0 });
+  if (!blob) return null;
+  if (window.showSaveFilePicker) {
+    let h;
+    try {
+      h = await window.showSaveFilePicker({ suggestedName: name + ".docx", id: "rossdraft-sections",
+        types: [{ description: "Word document", accept: { [SAVE_TYPES[0][2]]: [".docx"] } }] });
+    } catch (e) { if (e && e.name === "AbortError") return null; h = null; }
+    if (h) {
+      const w = await h.createWritable();
+      await w.write(blob);
+      await w.close();
+      if (open) {
+        await openDocFile(h);
+        toast(`${olDescribe(items)} on their own, as “${h.name}”. The document you were in is unchanged.`, 6000);
+      } else toast(`Saved ${olDescribe(items)} as “${h.name}”. This document is unchanged.`, 5000);
+      return h.name;
+    }
+  }
+  const saved = await saveFile(blob, name + ".docx", "Word document", ".docx", SAVE_TYPES[0][2]);
+  if (saved) toast(`Saved ${olDescribe(items)} as ${saved}. This document is unchanged.`, 5000);
+  return saved;
+}
+
+// Split into Project: a copy of the document made a project, its first-level headings chapters and the second-level
+// ones scenes in them (as Ross Writer's). The document itself is unchanged.
+async function olSplitIntoProject(scrivener = false) {
+  const st = S.store, n = A.note;
+  if (!n || !st) return null;
+  if (!OL.rows.some((r) => !r.title && (r.lvl === 1 || r.lvl === 2)) && ![...A.page.children].some((c) => olLevel(c) === 1 || olLevel(c) === 2)) {
+    dialog("Split into Project", "There are no Heading 1 or Heading 2 paragraphs to split at.");
+    return null;
+  }
+  await flushSave();
+  const name = md.safeName(n.title() || "Untitled");
+  const blob = await busy("Copying the document…", () => saveAsBlob(st, n, name, ".docx"), { after: 0 });
+  if (!blob) return null;
+  const file = new File([blob], name + ".docx", { type: SAVE_TYPES[0][2] });
+  const kind = scrivener ? "Scrivener project" : "Ross Writer project";
+  const q = document.createElement("div");
+  q.textContent = `A new ${kind} is made from a copy of “${n.title() || name}”: each Heading 1 a chapter, each Heading 2 ` +
+    "a scene in it. The document itself stays as it is. Next, choose where the project goes.";
+  if (await ask("Split into " + (scrivener ? "Scrivener " : "") + "Project", q, [["Choose Where…", "go", true]]) !== "go") return null;
+  return newProject({ title: n.title() || name, start: "word", wordFile: file, scrivener });
+}
+
 // the heading the caret is under, marked (and kept in view)
 function followOutline() {
-  if (!outlineOn() || !OL.rows.length) return;
+  if (olTab() !== "outline" || !OL.rows.length) return;
   const sel = window.getSelection();
   const pg = A.page;
   let line = null;
@@ -8491,6 +8709,13 @@ function followOutline() {
       if (!r.el || !r.lvl) continue;
       if (r.el === line || (r.el.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING)) cur = r; else break;
     }
+  }
+  // inside a closed branch: the branch's visible heading is marked
+  while (cur && cur.hidden) {
+    const i = OL.rows.indexOf(cur);
+    let up = null;
+    for (let k = i - 1; k >= 0; k--) { const x = OL.rows[k]; if (x.lvl && x.lvl < cur.lvl && x.scene === undefined) { up = x; break; } if (x.scene !== undefined) break; }
+    cur = up;
   }
   for (const r of OL.rows) r.row.classList.toggle("cur", r === cur);
   if (cur) {
@@ -8514,17 +8739,46 @@ function olGo(r) {
 
 function olMenu(r, d) {
   const ro = A.page.contentEditable === "false";
-  if (r.title) return showMenu(d, [{ label: "Go There", fn: () => olGo(r) }]);
+  const tail = ["-", { label: "Show Levels", sub: olLevelItems }, { label: "Open All", fn: () => olAllBranches(true) },
+    { label: "Close All", fn: () => olAllBranches(false) }];
+  if (r.title) return showMenu(d, [{ label: "Go There", fn: () => olGo(r) }, "-",
+    { label: "Split into Project…", fn: () => olSplitIntoProject(false), off: !S.store || !draftEdition() },
+    { label: "Split into Scrivener Project…", fn: () => olSplitIntoProject(true), off: !S.store || !draftEdition() }, ...tail]);
+  const several = OL.chosen.has(r.el) && olChosenItems().length > 1;
+  if (several) {
+    const k = olChosenItems().length;
+    return showMenu(d, [
+      { label: `Copy These ${k} Sections`, fn: () => olCopy(r), keys: "Ctrl+C" },
+      { label: `Save These ${k} Sections As…`, fn: () => olSaveSections(r, false) },
+      { label: `Open These ${k} Sections on Their Own…`, fn: () => olSaveSections(r, true) },
+      "-",
+      { label: "Leave This One Out", fn: () => olChoose(r, true) },
+      { label: "Choose None", fn: () => olChoose(null) },
+      { label: "Drag one of them to move them all together", fn: () => {}, off: true },
+      ...tail]);
+  }
   showMenu(d, [
     { label: "Go There", fn: () => olGo(r) },
+    { label: OL.chosen.has(r.el) ? "Leave This One Out" : "Choose This Too", fn: () => {
+      if (!OL.chosen.size && OL.anchor && OL.anchor !== r.el && OL.rows.some((x) => x.el === OL.anchor && x.lvl && !x.title)) OL.chosen.add(OL.anchor);
+      olChoose(r, true); OL.anchor = r.el; } },
     "-",
     { label: "Move Up", fn: () => olStep(r, -1), off: ro },
     { label: "Move Down", fn: () => olStep(r, 1), off: ro },
     "-",
     { label: "Promote (a level higher)", fn: () => olLevelBy(r, -1), off: ro || r.lvl <= 1 },
     { label: "Demote (a level lower)", fn: () => olLevelBy(r, 1), off: ro || r.lvl >= 6 },
+    "-",
+    { label: "Copy Section", fn: () => olCopy(r), keys: "Ctrl+C" },
+    { label: "Save Section As…", fn: () => olSaveSections(r, false) },
+    { label: "Open Section on Its Own…", fn: () => olSaveSections(r, true) },
+    "-",
+    { label: "Split into Project…", fn: () => olSplitIntoProject(false), off: !S.store || !draftEdition() },
+    { label: "Split into Scrivener Project…", fn: () => olSplitIntoProject(true), off: !S.store || !draftEdition() },
+    ...tail,
   ]);
 }
+function draftEdition() { return !!ED.project; }
 
 function olBefore(fn, what) {
   const p = A, pg = p.page;
@@ -8544,6 +8798,7 @@ function undoOutline() {
   if (!u || u.page !== page || page.innerHTML !== u.after) { OL.undo = null; return false; }
   page.innerHTML = u.before;
   OL.undo = null;
+  OL.chosen.clear();
   ed.relayout(page);
   changed();
   renderOutline();
@@ -8551,19 +8806,24 @@ function undoOutline() {
   return true;
 }
 
-// move src's section to before dst (a heading, or a scene: its start), or after dst's section
-function outlineMove(src, dst, after) {
-  if (!src || !dst || src === dst || !src.el) return false;
-  const nodes = olSection(src.el);
-  let anchor;
+// where a drop on dst puts sections: before dst (a heading, or a scene: its start), or after dst's section
+function olAnchor(dst, after) {
   if (dst.scene !== undefined) {
     // a scene: at its start, after its title line
     let first = dst.el ? dst.el.nextElementSibling : A.page.firstElementChild;
     if (first && first.classList.contains("title")) first = first.nextElementSibling;
-    anchor = first;
-  } else if (dst.title) anchor = dst.el.nextSibling;        // the title line stays first
-  else if (after) { const sec = olSection(dst.el); anchor = sec[sec.length - 1].nextSibling; }
-  else anchor = dst.el;
+    return first;
+  }
+  if (dst.title) return dst.el.nextSibling;        // the title line stays first
+  if (after) { const sec = olSection(dst.el); return sec[sec.length - 1].nextSibling; }
+  return dst.el;
+}
+
+// move src's section to before dst (a heading, or a scene: its start), or after dst's section
+function outlineMove(src, dst, after) {
+  if (!src || !dst || src === dst || !src.el) return false;
+  const nodes = olSection(src.el);
+  const anchor = olAnchor(dst, after);
   if (nodes.includes(anchor) || (dst.el && nodes.includes(dst.el))) { toast("A heading can't go inside its own section."); return false; }
   const title = src.text;
   const ok = olBefore((pg) => {
@@ -8571,6 +8831,32 @@ function outlineMove(src, dst, after) {
     return true;
   }, `Moved “${title.slice(0, 40)}” and its section.`);
   if (ok) { const r = OL.rows.find((x) => x.el === nodes[0]); if (r) olGo(r); }
+  return ok;
+}
+
+// 1.22.0: several sections moved together, kept in their order, to before dst or after its section (one Ctrl+Z)
+function outlineMoveMany(items, dst, after) {
+  items = (items || []).filter((x) => x && x.el);
+  if (!items.length || !dst) return false;
+  if (items.length === 1) return outlineMove(items[0], dst, after);
+  const groups = items.map((x) => olSection(x.el));
+  const all = new Set(groups.flat());
+  const anchor = olAnchor(dst, after);
+  if ((anchor && all.has(anchor)) || (dst.el && all.has(dst.el) && !(after && groups.some((g) => g[0] === dst.el)))) {
+    toast("They can't go inside one of the sections being moved.");
+    return false;
+  }
+  const heads = items.map((x) => x.el);
+  const ok = olBefore((pg) => {
+    for (const g of groups) for (const n of g) pg.insertBefore(n, anchor || null);
+    return true;
+  }, `Moved ${items.length} sections together.`);
+  if (ok) {
+    OL.chosen = new Set(heads);
+    renderOutline();
+    const r = OL.rows.find((x) => x.el === heads[0]);
+    if (r) olGo(r);
+  }
   return ok;
 }
 
@@ -8693,7 +8979,7 @@ async function saveAsBlob(st, n, name, ext) {
     }
     let blob = await wordBlob([n], false, name, parts);
     if (n.comments && n.comments.length) {
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.21.1");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.22.0");
       blob = await exportComments(await blob.arrayBuffer(), [{ title: n.title(), comments: n.comments }]);
     }
     return blob;
@@ -9259,7 +9545,7 @@ let casingMod = null;
 async function changeCase(mode) {
   const p = A, pg = p.page;
   if (!p.note || pg.contentEditable === "false") return;
-  const C = casingMod || (casingMod = await import("./casing.js?v=1.9.22-d1.21.1"));
+  const C = casingMod || (casingMod = await import("./casing.js?v=1.9.22-d1.22.0"));
   const sel = getSelection();
   if (!sel.rangeCount || !pg.contains(sel.anchorNode)) return;
   let r = sel.getRangeAt(0).cloneRange();
@@ -11665,7 +11951,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-window.RN = { learnWords, get TA() { return TA; }, ghostTake, typingAidsMenu, predictWordsDialog, applyLook, rwOn, toggleRwLook, rwMenu, rwSync, rwStart, rememberPlace, recentList, openRecent, newBlankDoc, renderChanges, menuClearOf, TM, setMenuSee, showMenu, languageDialog, langTagAt, docLangTag, dictAt, thesaurus, measuredPage, previewPages, printPreview, closePreview, renderPreview, exportComments, commentEntries, PV, insertToc, updateToc, tocLines, pageBreaks, pageGeom, paintPageEnds, applyPageWidth, pageSetupDialog, toggleTrack, trackingHere, TRK, headerFooterDialog, mergeCells, splitCells, insertField, updateFields, fieldResult, stepChange, changeAtCaret, changesInPage, decideHere, decideIds, decideAll, changesDialog, toggleMarkup, setMarkup, nextMarkup, markupView, previewFinal, reviewItems, undoDecision, paintAuthors, specialCharDialog, convertQuotes, curlyFor, linkDialog, copyFormat, pasteFormat, get copiedFormat() { return copiedFormat; }, pastedLines, pasteMode, setPasteMode, pageStarts, browse, searchWeb, wordsToSearch, bookWhole, setDocDir: (d) => { docDir = d; }, bookMarksBlob, BK, bookHighlight, bookComment, bookCommentOp, bookBookmarkOp, exportBookMarks, paintBook, bookOn, setWordsLook, growFont, supSub, paraSpacing, pageBreak, startNewPage, fontWordsDialog, insertTableAt, tableRow, tableCol, tableDelete, tableEqual, tableLines, tableItems, cellOfSel, toggleTree, treeHidden, menuItems, menuItemsAll, toggleSpread, sizeSpread, saveAs, saveAsBlob, removeColours, changeCase, listLevel, restartNumbering, listItems, insertBookmark, goToBookmark, bookmarkName, renderOutline, toggleOutline, outlineMove, olStep, olLevelBy, undoOutline, OL, popNew, popListShow, popInsert, popOpenDraft, PN, draftOn, pmeta, setStatus, toggleInclude, targetsDialog, targetFigures, showInspector, moveTo, ED, selectAllShown, openJoined, selectClick, clearSel, joinedPieces, chooseAnotherFolder, noteFolders, chooseFolder, chooseProjectsFolder, pickFromFolder, lostPick, keepSpot, restoreSpot, showStart, toggleClassic, commandPalette, toggleFocus, chooseColour, colourOf, setGoal, goalNow, sideWidth, showSaved, importNoble, S, P, commentSize, importProject, newProject, importWord, listAll, replaceEverywhere, togglePop, popSave, goTo, showRecent, togglePageView, updateCorner, cornerFigures, pageMenu, spell, spellCheckNow, showDictionary, saveDictionary, openWordDoc, openMdFile, openDocFile, chooseWordDoc, addComment,
+window.RN = { learnWords, get TA() { return TA; }, ghostTake, typingAidsMenu, predictWordsDialog, applyLook, rwOn, toggleRwLook, rwMenu, rwSync, rwStart, rememberPlace, recentList, openRecent, newBlankDoc, renderChanges, menuClearOf, TM, setMenuSee, showMenu, languageDialog, langTagAt, docLangTag, dictAt, thesaurus, measuredPage, previewPages, printPreview, closePreview, renderPreview, exportComments, commentEntries, PV, insertToc, updateToc, tocLines, pageBreaks, pageGeom, paintPageEnds, applyPageWidth, pageSetupDialog, toggleTrack, trackingHere, TRK, headerFooterDialog, mergeCells, splitCells, insertField, updateFields, fieldResult, stepChange, changeAtCaret, changesInPage, decideHere, decideIds, decideAll, changesDialog, toggleMarkup, setMarkup, nextMarkup, markupView, previewFinal, reviewItems, undoDecision, paintAuthors, specialCharDialog, convertQuotes, curlyFor, linkDialog, copyFormat, pasteFormat, get copiedFormat() { return copiedFormat; }, pastedLines, pasteMode, setPasteMode, pageStarts, browse, searchWeb, wordsToSearch, bookWhole, setDocDir: (d) => { docDir = d; }, bookMarksBlob, BK, bookHighlight, bookComment, bookCommentOp, bookBookmarkOp, exportBookMarks, paintBook, bookOn, setWordsLook, growFont, supSub, paraSpacing, pageBreak, startNewPage, fontWordsDialog, insertTableAt, tableRow, tableCol, tableDelete, tableEqual, tableLines, tableItems, cellOfSel, toggleTree, treeHidden, menuItems, menuItemsAll, toggleSpread, sizeSpread, saveAs, saveAsBlob, removeColours, changeCase, listLevel, restartNumbering, listItems, insertBookmark, goToBookmark, bookmarkName, renderOutline, toggleOutline, outlineMove, outlineMoveMany, olStep, olLevelBy, undoOutline, OL, setOlTab, olTab, olCopy, olSaveSections, olSplitIntoProject, olChoose, olChooseClick, olChosenItems, olToggleBranch, olAllBranches, olMax, popNew, popListShow, popInsert, popOpenDraft, PN, draftOn, pmeta, setStatus, toggleInclude, targetsDialog, targetFigures, showInspector, moveTo, ED, selectAllShown, openJoined, selectClick, clearSel, joinedPieces, chooseAnotherFolder, noteFolders, chooseFolder, chooseProjectsFolder, pickFromFolder, lostPick, keepSpot, restoreSpot, showStart, toggleClassic, commandPalette, toggleFocus, chooseColour, colourOf, setGoal, goalNow, sideWidth, showSaved, importNoble, S, P, commentSize, importProject, newProject, importWord, listAll, replaceEverywhere, togglePop, popSave, goTo, showRecent, togglePageView, updateCorner, cornerFigures, pageMenu, spell, spellCheckNow, showDictionary, saveDictionary, openWordDoc, openMdFile, openDocFile, chooseWordDoc, addComment,
   commentAction, askAuthor, renderComments, toggleComments, goToWords, openProject, chooseProject, backToNotes, reopenProject, reopenDoc, openRoot, updateWordCopy, wordFlush, get wordDue() { return [...wordDue]; }, wordsIn, countWords, countBranch, codes, get findCur() { return findCur; }, openFind, findAll, findGo, replaceOne, replaceAll, showHeadings, importNotebook, shareNote, shareText, shareWord, copyForEmail, importWord, exportNotes, rtfBlob, saveOriginalRtf, useDocDir: (d) => { docDir = d; }, pickedNothing, deviceCheck, diag, renderTree, showPdfIn, addPdfEntry, openPdfReader, openSlides, closeReader, choosePdf, get reader() { return reader; }, exportProject, exportProjectTo, set testNoAsk(v) { RN_TEST_NOASK = v; }, newScrivener, scrivBackups, insertNote, fnOn, renderFootnotes, fontsDialog, PAGE_FONTS, compileDialog, compileBook, compileLines, compilePrint, compileModule, kvGet, kvSet, joinedParts, wordModule, saveFile, setActive, setSplit, get A() { return A; }, md, ed, flushSave, refresh, openNote, newNote, moveNote, addPictures, pasteLines, COMMANDS, VERSION };
 
 start();
