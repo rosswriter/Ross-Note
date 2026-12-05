@@ -1169,6 +1169,27 @@ body.dark.rwlook .cpanel .ptabs .ptab.on { color: #8FB4DD; border-bottom-color: 
 .cpanel .rwpbtns button.on { background: #C0392B; border-color: #C0392B; color: #fff; }
 .cpanel .rwpbtns button:disabled { opacity: .45; cursor: default; }
 .cpanel .rwempty { padding: 12px; color: var(--rw-muted); font-size: 13px; }
+/* 1.23.0: the paragraph (or the chosen words) without markup; Preview Only; the change you're at marked */
+.cpanel .rwpobar { display: flex; justify-content: flex-end; padding: 8px 8px 0; zoom: var(--uiz); }
+.cpanel .rwpobar button { padding: 5px 10px; border: 1px solid var(--rw-line); border-radius: 5px; background: var(--rw-box); color: var(--rw-toolink); font: 13px var(--uifont); cursor: pointer; }
+.cpanel .rwpobar button.on { background: #2f6db5; border-color: #24578f; color: #fff; }
+.cpanel .rwcleanbox { margin: 8px; }
+.cpanel .rwcleanlab { font: 600 13px var(--uifont); margin: 0 0 4px; zoom: var(--uiz); }
+.cpanel .rwclean { background: var(--rw-card, #fff); border: 1px solid var(--rw-line); border-radius: 6px; padding: 8px 10px; max-height: 40vh; overflow: auto;
+  font-size: calc(var(--csize, 13px) * 1.3); line-height: 1.5; color: var(--rw-toolink); white-space: pre-wrap; }
+.cpanel .rwclean .ln { margin: 0 0 .4em; }
+.cpanel .rwclean * { color: inherit !important; background: none; text-decoration: none; }
+.cpanel .rwclean b, .cpanel .rwclean strong { font-weight: bold; }
+.cpanel .rwclean i, .cpanel .rwclean em { font-style: italic; }
+.cpanel .rwclean .rwmark { background: rgba(224, 49, 49, .5) !important; border-radius: 2px; }
+.cpanel .rwcleanempty { color: var(--rw-muted) !important; font-style: italic; }
+body .pane .cpanel.rwpo:not([hidden]) { display: flex !important; flex-direction: column; overflow: hidden; }
+body .pane .cpanel.rwpo .rwphead { flex: none; }
+body .pane .cpanel.rwpo .rwchanges { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; max-height: none; overflow: hidden; }
+body .pane .cpanel.rwpo .rwpobar { flex: none; }
+body .pane .cpanel.rwpo .rwcleanbox { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+body .pane .cpanel.rwpo .rwclean { flex: 1 1 auto; max-height: none; min-height: 0; }
+.cpanel .rwchanges .tcrow.cur { border-color: var(--rw-accent, #2f6db5); box-shadow: 0 0 0 2px color-mix(in srgb, var(--rw-accent, #2f6db5) 45%, transparent); }
 body.rwlook .cpanel .citem { background: var(--rw-card); border: 1px solid var(--rw-line); border-radius: 6px; }
 .cpanel .rwchanges .tcrow { margin: 8px; padding: 8px 10px; background: var(--rw-card); border: 1px solid var(--rw-line); border-radius: 6px; cursor: pointer; display: flex; gap: 8px; align-items: flex-start; }
 .cpanel .rwchanges .tctext { flex: 1; min-width: 0; font-size: 13px; }

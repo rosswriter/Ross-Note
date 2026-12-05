@@ -6,7 +6,7 @@
 //   text with its sizes, colours, bold / italic / underline, alignment, bullets and numbering, spacing and shrinking.
 //   Not drawn: animations and transitions (each slide as it ends), charts (a grey box says so), video, sound; fonts
 //   become the nearest of Helvetica / Times / Courier, so lines may break a little differently.
-import { unzip } from "./wordio.js?v=1.9.22-d1.22.0";
+import { unzip } from "./wordio.js?v=1.9.22-d1.23.0";
 
 const EMU = 12700;                                     // (EMUs to a point)
 const R = 3.5;                                         // (the picture layer: pixels to a point)

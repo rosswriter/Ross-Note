@@ -1,16 +1,16 @@
 // Ross Note for the tablet: the RossNotes folder (kept in step with the laptop
 // by a sync app such as Drivesync), read and written in place.
-import * as md from "./md.js?v=1.9.22-d1.22.0";
-import * as ed from "./editor.js?v=1.9.22-d1.22.0";
-import { Store, PICTURES } from "./store.js?v=1.9.22-d1.22.0";
-import * as spell from "./spell.js?v=1.9.22-d1.22.0";
-import * as TY from "./typing.js?v=1.9.22-d1.22.0";
-import { ProjectStore, DocxStore, MdFileStore, RtfStore, findProjectFiles, findProjects, FLAG_COLOURS, alsoScrivener } from "./project.js?v=1.9.22-d1.22.0";
+import * as md from "./md.js?v=1.9.22-d1.23.0";
+import * as ed from "./editor.js?v=1.9.22-d1.23.0";
+import { Store, PICTURES } from "./store.js?v=1.9.22-d1.23.0";
+import * as spell from "./spell.js?v=1.9.22-d1.23.0";
+import * as TY from "./typing.js?v=1.9.22-d1.23.0";
+import { ProjectStore, DocxStore, MdFileStore, RtfStore, findProjectFiles, findProjects, FLAG_COLOURS, alsoScrivener } from "./project.js?v=1.9.22-d1.23.0";
 
 if (ED.project) alsoScrivener();
 md.setTables(!!ED.project);       // RossDraft 1.8.0: tables shown and edited as Ross Writer's
 export const VERSION = "1.10.0";      // (1.10.0: e-books to read and mark up, Save As, as RossDraft and RW-Draft)
-import { ED } from "./edition.js?v=1.9.22-d1.22.0";
+import { ED } from "./edition.js?v=1.9.22-d1.23.0";
 // The version shown: RossDraft has its own number (built on V9 VERSION).
 const SHOWN = ED.version ? ED.version + " · V9 " + VERSION : VERSION;
 export const EDITION = ED.short;   // V9 or RossDraft (js/edition.js); V9 was V7-full until 1.9.2
@@ -704,7 +704,7 @@ function renderDraftHead() {
 // Its settings are the project's (the .rwproj's "compile", shared with Ross Writer); the book is saved into
 // the project's folder as "<title> (compiled).<ext>" (PDF: the print view's "Save as PDF").
 let CM = null;
-async function compileModule() { return CM || (CM = await import("./compile.js?v=1.9.22-d1.22.0")); }
+async function compileModule() { return CM || (CM = await import("./compile.js?v=1.9.22-d1.23.0")); }
 function projectTitle() { return draftOn() ? (S.store.data.title || String(S.store.fileName || "Book").replace(/\.rwproj$/i, "")) : ""; }
 const WORD_FONT = { literata: "Literata", classic: "Cambria", garamond: "EB Garamond", lora: "Lora", sourceserif: "Source Serif 4",
   inter: "Inter", courier: "Courier Prime" };
@@ -831,18 +831,18 @@ async function compileBook(kind, chosen, o) {
       for (const e of chosen) { const sc = S.store.scenes && S.store.scenes.get(e.raw.id); if (sc && sc.files && !sc.readOnly) { tpl = sc; break; } }
       if (!tpl) tpl = await S.store.findTemplate();
       if (tpl && tpl.files) {
-        const { patchDocx } = await import("./wordpatch.js?v=1.9.22-d1.22.0");
+        const { patchDocx } = await import("./wordpatch.js?v=1.9.22-d1.23.0");
         return patchDocx(tpl.files, tpl.lines, tpl.sigs, lines, bytes, notes, true);
       }
       return W.writeDocx(lines, bytes, title, "Cambria", { notes, footer: "page", titlePage: !!o.title_page });
     }, { after: 0 });
     if (o.comments && entries.some((e) => e.comments.length)) {
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.22.0");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.23.0");
       blob = await busy("Putting the comments in…", async () => exportComments(await blob.arrayBuffer(),
         entries.map((e) => ({ title: e.title, comments: e.comments }))), { after: 0 });
     }
   } else if (kind === "rtf") {
-    const R = await import("./rtf.js?v=1.9.22-d1.22.0");
+    const R = await import("./rtf.js?v=1.9.22-d1.23.0");
     ext = "rtf";
     const out = await busy("Making the RTF document…", () => {
       if (o.layout === "manuscript") return R.writeRtf(lines, { notes, title, pictureBytes: bytes, indent: 720, headingsPlain: true,
@@ -1657,7 +1657,7 @@ async function openProject(handle, file, made = null, fileHandle = null) {
   else if (/\.scrivx$/i.test(file)) {
     // RossDraft 1.3: a Scrivener project, opened and saved in place (scriv.js)
     if (!ED.project) { dialog("Open a Project", "Scrivener projects open in RossDraft."); return; }
-    const SV = await import("./scriv.js?v=1.9.22-d1.22.0");
+    const SV = await import("./scriv.js?v=1.9.22-d1.23.0");
     st = new SV.ScrivStore(handle, file);
     const locks = await st.findLocks();
     if (locks.length) {
@@ -1792,7 +1792,7 @@ async function openDocFile(fh, ask = false) {
   // RossDraft 1.5: an e-book, opened to read (epub.js)
   if (/\.epub$/i.test(fh.name)) {
     if (ask) { try { if (fh.requestPermission) await fh.requestPermission({ mode: "read" }); } catch (e) { /* read as it may */ } }
-    const EP = await import("./epub.js?v=1.9.22-d1.22.0");
+    const EP = await import("./epub.js?v=1.9.22-d1.23.0");
     const st = new EP.EpubStore(fh);
     const r = await openProject(null, fh.name, st, fh);
     if (S.store === st) await bookOpened(st, fh);      // (1.10.0) its highlights, comments, bookmarks, your place
@@ -1816,7 +1816,7 @@ async function openDocFile(fh, ask = false) {
 async function openRtfFile(fh, ro) {
   let got = null;
   try {
-    const R = await import("./rtf.js?v=1.9.22-d1.22.0");
+    const R = await import("./rtf.js?v=1.9.22-d1.23.0");
     got = R.readRtf(new Uint8Array(await (await fh.getFile()).arrayBuffer()));
   } catch (e) { got = null; }
   if (!got || !got.comments || !got.comments.length) return openMdFile(fh, ro, "rtf");
@@ -1857,7 +1857,7 @@ async function rtfToWord(got, base, dir) {
   let blob = await W.writeDocx(lines, async () => null, base, (got.look && got.look.font) || "Cambria", {});
   const first = lines.find((ln) => ln.runs.some((r) => (r.t || "").trim()));
   const title = first ? first.runs.map((r) => r.t || "").join("") : "";
-  const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.22.0");
+  const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.23.0");
   blob = await exportComments(await blob.arrayBuffer(), [{ title, comments: got.comments }]);
   const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   let h = null;
@@ -2772,7 +2772,7 @@ async function showPdfIn(pane) {
   pane.pdfbox.hidden = false;
   pane.page.hidden = true;
   try {
-    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.22.0"), { after: 400 });
+    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.23.0"), { after: 400 });
     const v = await R.showPdf(pane.pdfbox, f, { share: sharePdf, save: saveFile, ask, toast, author: pdfAuthor, wordDoc: pdfWordDoc,
       saveBack: S.store.writePdf ? async (bytes) => { await S.store.writePdf(n, bytes); return n.title(); } : null });
     if (pane.note !== n) { v.destroy(); return; }
@@ -2813,7 +2813,7 @@ async function openSlides(file) {
   let bytes;
   try {
     bytes = await busy(`Reading the slides of “${file.name}”…`, async (say) => {
-      const P = await import("./pptx.js?v=1.9.22-d1.22.0");
+      const P = await import("./pptx.js?v=1.9.22-d1.23.0");
       return P.pptxToPdf(await file.arrayBuffer(), { onProgress: (k, n) => say(`Reading the slides of “${file.name}”… ${k} of ${n}`) });
     }, { after: 0 });
   } catch (e) {
@@ -2851,7 +2851,7 @@ async function openPdfReader(file, handle = null) {
   document.body.classList.add("reading");
   $("reader").hidden = false;
   try {
-    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.22.0"), { after: 400 });
+    const R = await busy("Opening the PDF…", () => import("./research.js?v=1.9.22-d1.23.0"), { after: 400 });
     reader = await R.showPdf(box, file, { share: sharePdf, save: saveFile, ask, toast, close: closeReader,
       author: pdfAuthor, saveBack: handle ? (bytes) => writeBack(handle, bytes) : null, wordDoc: pdfWordDoc });
     reader.file = file;
@@ -2965,7 +2965,7 @@ async function exportProject() {
   if (!draftOn() && !bookOn()) { toast("Export Project is for a Ross Writer or Scrivener project, or an e-book: open one first."); return; }
   if (!window.showDirectoryPicker) { dialog("Export Project", "This browser can't make folders on this device."); return; }
   await flushSave();
-  const X = await import("./export.js?v=1.9.22-d1.22.0");
+  const X = await import("./export.js?v=1.9.22-d1.23.0");
   const scr = !!(S.store.isScriv || S.store.isEpub);
   const box = document.createElement("div");
   box.className = "choose";
@@ -2993,7 +2993,7 @@ async function exportProject() {
   return exportProjectTo(kind, where);
 }
 async function exportProjectTo(kind, where) {
-  const X = await import("./export.js?v=1.9.22-d1.22.0");
+  const X = await import("./export.js?v=1.9.22-d1.23.0");
   let got;
   try {
     got = await busy("Exporting…", (say) => queue(async () => {
@@ -5723,7 +5723,7 @@ function hideToast() { $("toast").hidden = true; }
 
 // ------------------------------------------------------------------ Word in; Word, PDF and Markdown out
 let wordio = null;
-async function wordModule() { return wordio || (wordio = await import("./wordio.js?v=1.9.22-d1.22.0")); }
+async function wordModule() { return wordio || (wordio = await import("./wordio.js?v=1.9.22-d1.23.0")); }
 
 $("file-docx").addEventListener("change", async (e) => {
   if (S.newProjectWord && e.target.files[0] && S.store && S.store.isProject) {
@@ -5871,7 +5871,7 @@ async function importNoble(dir = null) {
 }
 
 async function importNobleNow(dir, say) {
-  const NB = await import("./notebooks.js?v=1.9.22-d1.22.0");
+  const NB = await import("./notebooks.js?v=1.9.22-d1.23.0");
   let got;
   try { got = await NB.readNobleFolder(dir, (k) => say(`Reading “${dir.name}”: ${k} notes…`)); } catch (e) {
     dialog("Import a NobleNote Folder", "Couldn't read that folder: " + (e.message || e));
@@ -5943,7 +5943,7 @@ async function importNotebook(file) {
 
 async function importNotebookNow(file, say) {
   await flushSave();
-  const NB = await import("./notebooks.js?v=1.9.22-d1.22.0");
+  const NB = await import("./notebooks.js?v=1.9.22-d1.23.0");
   const W = await wordModule();
   say("Reading " + file.name + "…");
   await breathe();
@@ -6147,7 +6147,7 @@ async function newProject(opts = null) {
 }
 
 async function newScrivener(where, title, start, opts) {
-  const SV = await import("./scriv.js?v=1.9.22-d1.22.0");
+  const SV = await import("./scriv.js?v=1.9.22-d1.23.0");
   let made;
   try { made = await busy(`Making “${title}”…`, () => SV.makeScrivener(where, title), { after: 0 }); } catch (e) {
     dialog("New Scrivener Project", `Couldn't make the project in “${where.name}”.\n\n${(e && e.message) || e}`);
@@ -6184,7 +6184,7 @@ async function newScrivener(where, title, start, opts) {
 
 // RossDraft keeps a zip of a Scrivener project before its first save each visit (the last 10): one saved out
 async function scrivBackups() {
-  const SV = await import("./scriv.js?v=1.9.22-d1.22.0");
+  const SV = await import("./scriv.js?v=1.9.22-d1.23.0");
   const list = await SV.listBackups();
   if (!list.length) { dialog("Scrivener Backups", "None yet. Before RossDraft first saves into a Scrivener project each time you open it, it keeps a zip of the whole project here (the last 10)."); return; }
   const box = document.createElement("div");
@@ -6223,7 +6223,7 @@ async function importProject(dir = null, opts = null) {
   await flushSave();
   dir = dir || await chooseProjectFolder();
   if (!dir) return null;
-  const RW = await busy("Looking in “" + dir.name + "”…", () => import("./rwimport.js?v=1.9.22-d1.22.0"), { after: 0 });
+  const RW = await busy("Looking in “" + dir.name + "”…", () => import("./rwimport.js?v=1.9.22-d1.23.0"), { after: 0 });
   let names;
   try { names = await busy("Looking in “" + dir.name + "”…", () => RW.projectFiles(dir), { after: 0 }); } catch (e) {
     dialog("Import a Ross Writer Project", "Couldn't look in that folder: " + (e.message || e));
@@ -6538,7 +6538,7 @@ async function wordBlob(notes, pages, name, parts = null) {
 // old ones included. An RTF document that's open keeps its own font, size and page.
 async function rtfBlob(notes, pages, name, parts = null) {
   parts = parts || await joinedParts(notes, []);
-  const R = await import("./rtf.js?v=1.9.22-d1.22.0");
+  const R = await import("./rtf.js?v=1.9.22-d1.23.0");
   const { lines, notes: fnotes } = await exportLines(notes, pages, parts);
   const bytes = async (img) => {
     try { return new Uint8Array(await (await S.store.pictureFile(img.target)).arrayBuffer()); } catch (e) {
@@ -6630,7 +6630,7 @@ async function exportNotes(kind) {
     let blob = await busy("Making the Word document…", () => wordBlob(notes, pages, name, parts), { after: 0 });
     if (withComments) {
       // the comments into it, each on its words in its note's part (wordpatch.exportComments)
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.22.0");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.23.0");
       blob = await busy("Putting the comments in…", async () => exportComments(await blob.arrayBuffer(),
         notes.map((x) => ({ title: x.title(), comments: x.comments || [] }))), { after: 0 });
     }
@@ -8979,7 +8979,7 @@ async function saveAsBlob(st, n, name, ext) {
     }
     let blob = await wordBlob([n], false, name, parts);
     if (n.comments && n.comments.length) {
-      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.22.0");
+      const { exportComments } = await import("./wordpatch.js?v=1.9.22-d1.23.0");
       blob = await exportComments(await blob.arrayBuffer(), [{ title: n.title(), comments: n.comments }]);
     }
     return blob;
@@ -9545,7 +9545,7 @@ let casingMod = null;
 async function changeCase(mode) {
   const p = A, pg = p.page;
   if (!p.note || pg.contentEditable === "false") return;
-  const C = casingMod || (casingMod = await import("./casing.js?v=1.9.22-d1.22.0"));
+  const C = casingMod || (casingMod = await import("./casing.js?v=1.9.22-d1.23.0"));
   const sel = getSelection();
   if (!sel.rangeCount || !pg.contains(sel.anchorNode)) return;
   let r = sel.getRangeAt(0).cloneRange();
@@ -11517,6 +11517,7 @@ const RWB = {
   list: () => toggleList(),
   outline: () => toggleOutline(),
   panel: () => toggleComments(),
+  changes: () => openChangesPanel(),
   draft: () => togglePop(),
   dark: () => COMMANDS.dark(),
 };
@@ -11717,9 +11718,30 @@ function renderChanges(p, head) {
   const pg = p.page;
   const inPage = new Map(changesInPage(pg).map((c) => [String(c.id), c]));
   const list = ((n && n.changes) || []).filter((c) => !c.mine || inPage.has(String(c.id)));
+  const mk = (where, label, fn, off) => { const x = document.createElement("button"); x.type = "button"; x.textContent = label; x.disabled = !!off; x.onclick = fn; where.appendChild(x); return x; };
+  // 1.23.0 (as Ross Writer 8.20-8.23): Preview Only; the paragraph (or the selection) without markup, as you go
+  const po = previewOnly();
+  p.cpanel.classList.toggle("rwpo", po);
+  const pobar = document.createElement("div");
+  pobar.className = "rwpobar";
+  const pob = mk(pobar, "⤢ Preview Only", () => togglePreviewOnly());
+  pob.classList.toggle("on", po);
+  pob.title = "Just the paragraph without markup, filling the panel (Alt+Shift+P); again for the buttons and the list";
+  pob.addEventListener("mousedown", (e) => e.preventDefault());
+  box.appendChild(pobar);
+  const cbox = document.createElement("div");
+  cbox.className = "rwcleanbox";
+  const clab = document.createElement("div");
+  clab.className = "rwcleanlab";
+  const clean = document.createElement("div");
+  clean.className = "rwclean";
+  cbox.append(clab, clean);
+  box.appendChild(cbox);
+  p.rwClean = { lab: clab, el: clean, key: null };
+  rwCleanUpdate(p, true);
+  if (po) return;
   const top = document.createElement("div");
   top.className = "rwpbtns";
-  const mk = (where, label, fn, off) => { const x = document.createElement("button"); x.type = "button"; x.textContent = label; x.disabled = !!off; x.onclick = fn; where.appendChild(x); return x; };
   mk(top, TRK && trackingHere() ? "Tracking: On" : "Track Changes", () => { toggleTrack(); shownPanels(); renderComments(); }).classList.toggle("on", !!(TRK && trackingHere()));
   mk(top, "Accept All", async () => { await decideIds(n, null, true); shownPanels(); renderComments(); }, !list.length);
   mk(top, "Reject All", async () => { await decideIds(n, null, false); shownPanels(); renderComments(); }, !list.length);
@@ -11743,10 +11765,185 @@ function renderChanges(p, head) {
     mk(b, "Accept", async (e) => { e.stopPropagation(); await decideIds(n, [c.id], true); shownPanels(); renderComments(); });
     mk(b, "Reject", async (e) => { e.stopPropagation(); await decideIds(n, [c.id], false); shownPanels(); renderComments(); });
     row.append(t, b);
+    row.dataset.tc = String(c.id);
     if (here) row.onclick = () => showChange(here);
     box.appendChild(row);
   }
+  rwFollowChanges(p);
 }
+
+// ---- 1.23.0: the paragraph (or the chosen words) as it reads with the changes accepted, in the Changes tab
+function previewOnly() { return !!S.settings.previewOnly; }
+function togglePreviewOnly(on) {
+  S.settings.previewOnly = on === undefined ? !S.settings.previewOnly : !!on;
+  if (S.settings.previewOnly) openChangesPanel(true);
+  saveSettings();
+  shownPanels();
+  renderComments();
+}
+// Shift+Space (and the toolbar's Changes button): the panel, at its Changes tab; it stays until you close it
+function openChangesPanel(quiet) {
+  if (!ED.project) return;
+  // (the Changes tab is part of the Ross Writer look; in RossDraft's own look, Review ▸ Changes… instead)
+  if (!rwOn()) { if (!quiet) changesDialog(); return; }
+  S.settings.showComments = true;
+  S.settings.ptab = "changes";
+  saveSettings();
+  shownPanels();
+  renderComments();
+  if (!quiet) toast("Changes panel (Shift+Space). It stays until you close it.", 1800);
+}
+// the lines (.ln) a range covers, as copies without the markup: taken-out words gone, added ones kept as text
+function tcCleanNode(node) {
+  for (const d of node.querySelectorAll ? node.querySelectorAll("del.tc") : []) d.remove();
+  const unwrap = (sel) => { for (const e of node.querySelectorAll ? [...node.querySelectorAll(sel)] : []) e.replaceWith(...e.childNodes); };
+  unwrap("ins.tc");
+  unwrap("span.tcf");
+  if (node.querySelectorAll) for (const e of node.querySelectorAll("[data-tcp]")) e.removeAttribute("data-tcp");
+  if (node.querySelectorAll) for (const e of node.querySelectorAll(".cm, .cmt, [data-cm]")) { e.removeAttribute("data-cm"); }
+  return node;
+}
+function tcHasMarkup(el) { return !!(el && (el.querySelector("ins.tc, del.tc, span.tcf") || (el.dataset && el.dataset.tcp))); }
+// how far the caret is into the line, counting only what's left without markup
+function tcCleanOffset(line, node, off) {
+  const r = document.createRange();
+  r.selectNodeContents(line);
+  try { r.setEnd(node, off); } catch (e) { return 0; }
+  const f = r.cloneContents();
+  for (const d of f.querySelectorAll("del.tc")) d.remove();
+  return f.textContent.length;
+}
+function tcMarkWord(el, at) {
+  // the word at `at` (a count of characters into el's text) wrapped in a red mark
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let n, pos = 0, hit = null, hitOff = 0;
+  while ((n = walker.nextNode())) {
+    const len = n.nodeValue.length;
+    if (at <= pos + len) { hit = n; hitOff = at - pos; break; }
+    pos += len;
+  }
+  if (!hit) return null;
+  const t = hit.nodeValue;
+  let a = hitOff, z = hitOff;
+  const isW = (ch) => /[\p{L}\p{N}'’-]/u.test(ch);
+  while (a > 0 && isW(t[a - 1])) a--;
+  while (z < t.length && isW(t[z])) z++;
+  if (a === z) { if (a > 0) a--; else if (z < t.length) z++; else return null; }
+  const r = document.createRange();
+  r.setStart(hit, a);
+  r.setEnd(hit, z);
+  const m = document.createElement("span");
+  m.className = "rwmark";
+  try { r.surroundContents(m); } catch (e) { return null; }
+  return m;
+}
+function rwCleanUpdate(p = A, force = false) {
+  const rc = p && p.rwClean;
+  if (!rc || !rc.el.isConnected) return;
+  const pg = p.page;
+  const sel = window.getSelection();
+  let range = null;
+  if (sel.rangeCount && pg.contains(sel.anchorNode)) range = sel.getRangeAt(0);
+  const lineOf = (nd) => { let x = nd && nd.nodeType === 1 ? nd : nd && nd.parentNode; while (x && x.parentNode !== pg) x = x.parentNode; return x; };
+  let key, html = "", changed = false, label, markAt = null;
+  if (range && !range.collapsed) {
+    const f = range.cloneContents();
+    const holder = document.createElement("div");
+    holder.appendChild(f);
+    changed = tcHasMarkup(holder);
+    tcCleanNode(holder);
+    key = "s|" + holder.innerHTML;
+    html = holder.innerHTML;
+    label = "The selection without markup" + (changed ? ":" : " (no changes in it):");
+  } else {
+    const line = range ? lineOf(range.startContainer) : null;
+    if (!line || line === pg) {
+      key = "none";
+      label = "This paragraph without markup:";
+      html = "";
+    } else {
+      changed = tcHasMarkup(line);
+      const copy = tcCleanNode(line.cloneNode(true));
+      markAt = tcCleanOffset(line, range.startContainer, range.startOffset);
+      key = "p|" + copy.innerHTML + "|" + markAt;
+      html = copy.innerHTML;
+      label = "This paragraph without markup" + (changed ? ":" : " (no changes in it):");
+    }
+  }
+  if (!force && key === rc.key) return;
+  rc.key = key;
+  rc.lab.textContent = label;
+  rc.el.innerHTML = html || '<span class="rwcleanempty">Put the cursor in a paragraph, or choose some words.</span>';
+  for (const e of rc.el.querySelectorAll("[contenteditable]")) e.removeAttribute("contenteditable");
+  for (const e of rc.el.querySelectorAll("[id]")) e.removeAttribute("id");
+  if (markAt !== null) {
+    const m = tcMarkWord(rc.el, markAt);
+    if (m) {
+      const cr = rc.el.getBoundingClientRect(), mr = m.getBoundingClientRect();
+      if (mr.top < cr.top || mr.bottom > cr.bottom) rc.el.scrollTop += mr.top - cr.top - cr.height / 3;
+    }
+  }
+}
+// the list keeps pace: the change at the cursor (or the next one after it) marked and kept in view
+function rwFollowChanges(p = A) {
+  if (!p || !p.cpanel || p.cpanel.hidden) return null;
+  const rows = [...p.cpanel.querySelectorAll(".rwchanges .tcrow[data-tc]")];
+  if (!rows.length) return null;
+  const sel = window.getSelection();
+  if (!sel.rangeCount || !p.page.contains(sel.anchorNode)) return null;
+  const caret = sel.getRangeAt(0);
+  const found = changesInPage(p.page);
+  let pick = null;
+  for (const c of found) {
+    const r = tcRangeOf(c.el);
+    // the first change that ends at or after the caret
+    if (r.compareBoundaryPoints(Range.START_TO_END, caret) >= 0 || tcTouches(c.el, caret)) { pick = c; break; }
+  }
+  if (!pick) pick = found[found.length - 1];
+  let row = null;
+  for (const r of rows) { const on = !!pick && r.dataset.tc === String(pick.id); r.classList.toggle("cur", on); if (on) row = r; }
+  if (row) {
+    // (the list scrolls in its own box when it's long; otherwise the panel does)
+    const box = row.closest(".tclist");
+    const sc = box && box.scrollHeight > box.clientHeight + 2 ? box : p.cpanel;
+    const pr = sc.getBoundingClientRect(), rr = row.getBoundingClientRect();
+    if (rr.top < pr.top || rr.bottom > pr.bottom) sc.scrollTop += rr.top - pr.top - pr.height / 2 + rr.height / 2;
+  }
+  return pick ? String(pick.id) : null;
+}
+// a change right before the caret (the caret at the start of the words after it) counts as the one you're at
+function tcTouches(el, caret) {
+  if (caret.startOffset !== 0) return false;
+  let n = caret.startContainer;
+  while (n && n !== A.page) {
+    let prev = n.previousSibling;
+    while (prev && prev.nodeType === 3 && !prev.nodeValue) prev = prev.previousSibling;
+    if (prev) return prev === el || (prev.contains && prev.contains(el) && prev.lastChild === el);
+    n = n.parentNode;
+  }
+  return false;
+}
+var rwCleanT = 0;
+function rwCleanSoon() {
+  if (!ED.project || S.settings.ptab !== "changes" || !S.settings.showComments) return;
+  clearTimeout(rwCleanT);
+  rwCleanT = setTimeout(() => { for (const p of P) if (p.rwClean) { rwCleanUpdate(p); rwFollowChanges(p); } }, 90);
+}
+document.addEventListener("selectionchange", rwCleanSoon);
+for (const p of P) p.page.addEventListener("input", rwCleanSoon);
+// Shift+Space in the page: the Changes panel (a space is just Space); Alt+Shift+P: Preview Only
+document.addEventListener("keydown", (e) => {
+  if (!ED.project) return;
+  if (e.key === " " && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.target && e.target.closest && e.target.closest(".page")) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    openChangesPanel();
+  } else if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyP" || e.key === "p" || e.key === "P")) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    togglePreviewOnly();
+  }
+}, true);
 // the Comments tab's own buttons: a new one, and the size of the words
 function rwCommentButtons(p) {
   const top = document.createElement("div");
@@ -11951,7 +12148,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-window.RN = { learnWords, get TA() { return TA; }, ghostTake, typingAidsMenu, predictWordsDialog, applyLook, rwOn, toggleRwLook, rwMenu, rwSync, rwStart, rememberPlace, recentList, openRecent, newBlankDoc, renderChanges, menuClearOf, TM, setMenuSee, showMenu, languageDialog, langTagAt, docLangTag, dictAt, thesaurus, measuredPage, previewPages, printPreview, closePreview, renderPreview, exportComments, commentEntries, PV, insertToc, updateToc, tocLines, pageBreaks, pageGeom, paintPageEnds, applyPageWidth, pageSetupDialog, toggleTrack, trackingHere, TRK, headerFooterDialog, mergeCells, splitCells, insertField, updateFields, fieldResult, stepChange, changeAtCaret, changesInPage, decideHere, decideIds, decideAll, changesDialog, toggleMarkup, setMarkup, nextMarkup, markupView, previewFinal, reviewItems, undoDecision, paintAuthors, specialCharDialog, convertQuotes, curlyFor, linkDialog, copyFormat, pasteFormat, get copiedFormat() { return copiedFormat; }, pastedLines, pasteMode, setPasteMode, pageStarts, browse, searchWeb, wordsToSearch, bookWhole, setDocDir: (d) => { docDir = d; }, bookMarksBlob, BK, bookHighlight, bookComment, bookCommentOp, bookBookmarkOp, exportBookMarks, paintBook, bookOn, setWordsLook, growFont, supSub, paraSpacing, pageBreak, startNewPage, fontWordsDialog, insertTableAt, tableRow, tableCol, tableDelete, tableEqual, tableLines, tableItems, cellOfSel, toggleTree, treeHidden, menuItems, menuItemsAll, toggleSpread, sizeSpread, saveAs, saveAsBlob, removeColours, changeCase, listLevel, restartNumbering, listItems, insertBookmark, goToBookmark, bookmarkName, renderOutline, toggleOutline, outlineMove, outlineMoveMany, olStep, olLevelBy, undoOutline, OL, setOlTab, olTab, olCopy, olSaveSections, olSplitIntoProject, olChoose, olChooseClick, olChosenItems, olToggleBranch, olAllBranches, olMax, popNew, popListShow, popInsert, popOpenDraft, PN, draftOn, pmeta, setStatus, toggleInclude, targetsDialog, targetFigures, showInspector, moveTo, ED, selectAllShown, openJoined, selectClick, clearSel, joinedPieces, chooseAnotherFolder, noteFolders, chooseFolder, chooseProjectsFolder, pickFromFolder, lostPick, keepSpot, restoreSpot, showStart, toggleClassic, commandPalette, toggleFocus, chooseColour, colourOf, setGoal, goalNow, sideWidth, showSaved, importNoble, S, P, commentSize, importProject, newProject, importWord, listAll, replaceEverywhere, togglePop, popSave, goTo, showRecent, togglePageView, updateCorner, cornerFigures, pageMenu, spell, spellCheckNow, showDictionary, saveDictionary, openWordDoc, openMdFile, openDocFile, chooseWordDoc, addComment,
+window.RN = { shownPanels, renderComments, rwCleanUpdate, rwFollowChanges, togglePreviewOnly, openChangesPanel, previewOnly, learnWords, get TA() { return TA; }, ghostTake, typingAidsMenu, predictWordsDialog, applyLook, rwOn, toggleRwLook, rwMenu, rwSync, rwStart, rememberPlace, recentList, openRecent, newBlankDoc, renderChanges, menuClearOf, TM, setMenuSee, showMenu, languageDialog, langTagAt, docLangTag, dictAt, thesaurus, measuredPage, previewPages, printPreview, closePreview, renderPreview, exportComments, commentEntries, PV, insertToc, updateToc, tocLines, pageBreaks, pageGeom, paintPageEnds, applyPageWidth, pageSetupDialog, toggleTrack, trackingHere, TRK, headerFooterDialog, mergeCells, splitCells, insertField, updateFields, fieldResult, stepChange, changeAtCaret, changesInPage, decideHere, decideIds, decideAll, changesDialog, toggleMarkup, setMarkup, nextMarkup, markupView, previewFinal, reviewItems, undoDecision, paintAuthors, specialCharDialog, convertQuotes, curlyFor, linkDialog, copyFormat, pasteFormat, get copiedFormat() { return copiedFormat; }, pastedLines, pasteMode, setPasteMode, pageStarts, browse, searchWeb, wordsToSearch, bookWhole, setDocDir: (d) => { docDir = d; }, bookMarksBlob, BK, bookHighlight, bookComment, bookCommentOp, bookBookmarkOp, exportBookMarks, paintBook, bookOn, setWordsLook, growFont, supSub, paraSpacing, pageBreak, startNewPage, fontWordsDialog, insertTableAt, tableRow, tableCol, tableDelete, tableEqual, tableLines, tableItems, cellOfSel, toggleTree, treeHidden, menuItems, menuItemsAll, toggleSpread, sizeSpread, saveAs, saveAsBlob, removeColours, changeCase, listLevel, restartNumbering, listItems, insertBookmark, goToBookmark, bookmarkName, renderOutline, toggleOutline, outlineMove, outlineMoveMany, olStep, olLevelBy, undoOutline, OL, setOlTab, olTab, olCopy, olSaveSections, olSplitIntoProject, olChoose, olChooseClick, olChosenItems, olToggleBranch, olAllBranches, olMax, popNew, popListShow, popInsert, popOpenDraft, PN, draftOn, pmeta, setStatus, toggleInclude, targetsDialog, targetFigures, showInspector, moveTo, ED, selectAllShown, openJoined, selectClick, clearSel, joinedPieces, chooseAnotherFolder, noteFolders, chooseFolder, chooseProjectsFolder, pickFromFolder, lostPick, keepSpot, restoreSpot, showStart, toggleClassic, commandPalette, toggleFocus, chooseColour, colourOf, setGoal, goalNow, sideWidth, showSaved, importNoble, S, P, commentSize, importProject, newProject, importWord, listAll, replaceEverywhere, togglePop, popSave, goTo, showRecent, togglePageView, updateCorner, cornerFigures, pageMenu, spell, spellCheckNow, showDictionary, saveDictionary, openWordDoc, openMdFile, openDocFile, chooseWordDoc, addComment,
   commentAction, askAuthor, renderComments, toggleComments, goToWords, openProject, chooseProject, backToNotes, reopenProject, reopenDoc, openRoot, updateWordCopy, wordFlush, get wordDue() { return [...wordDue]; }, wordsIn, countWords, countBranch, codes, get findCur() { return findCur; }, openFind, findAll, findGo, replaceOne, replaceAll, showHeadings, importNotebook, shareNote, shareText, shareWord, copyForEmail, importWord, exportNotes, rtfBlob, saveOriginalRtf, useDocDir: (d) => { docDir = d; }, pickedNothing, deviceCheck, diag, renderTree, showPdfIn, addPdfEntry, openPdfReader, openSlides, closeReader, choosePdf, get reader() { return reader; }, exportProject, exportProjectTo, set testNoAsk(v) { RN_TEST_NOASK = v; }, newScrivener, scrivBackups, insertNote, fnOn, renderFootnotes, fontsDialog, PAGE_FONTS, compileDialog, compileBook, compileLines, compilePrint, compileModule, kvGet, kvSet, joinedParts, wordModule, saveFile, setActive, setSplit, get A() { return A; }, md, ed, flushSave, refresh, openNote, newNote, moveNote, addPictures, pasteLines, COMMANDS, VERSION };
 
 start();
