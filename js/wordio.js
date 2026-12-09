@@ -1,7 +1,7 @@
 // Word documents (.docx) in and out, the same way as the laptop's wordio.py.
 // In: a .docx becomes lines (md.js's line model); out: lines become a .docx.
 // Only loaded when you import or export, so the app stays quick to open.
-import * as md from "./md.js?v=1.8.3";
+import * as md from "./md.js?v=1.10.0";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -194,6 +194,37 @@ class Numbering {
 
 const xml = (text) => new DOMParser().parseFromString(text, "application/xml");
 
+// RossDraft 1.9.0: a document's usual look — the font, size and colour most of its words have of their own, and
+// the line spacing most of its paragraphs have of their own (null: none of their own). Words that differ carry it
+// (font:, sz:, c:); paragraphs that differ carry ls. wordpatch has the same reckoning.
+export function usualLook(body) {
+  const tally = { font: new Map(), sz: new Map(), color: new Map(), line: new Map(), lang: new Map() };
+  const add = (m, k, n) => m.set(k, (m.get(k) || 0) + n);
+  const val = (el, a = "val") => (el ? el.getAttributeNS(W, a) || el.getAttribute("w:" + a) : null);
+  for (const p of body.getElementsByTagNameNS(W, "p")) {
+    const ppr = [...p.children].find((c) => c.localName === "pPr");
+    const sp = ppr && [...ppr.children].find((c) => c.localName === "spacing");
+    const rule = sp && val(sp, "lineRule");
+    add(tally.line, sp && val(sp, "line") && (!rule || rule === "auto") ? val(sp, "line") : null, 1);
+  }
+  for (const r of body.getElementsByTagNameNS(W, "r")) {
+    let n = 0;
+    for (const t of r.getElementsByTagNameNS(W, "t")) n += t.textContent.length;
+    if (!n) continue;
+    const rpr = [...r.children].find((c) => c.localName === "rPr");
+    const k = (name) => rpr && [...rpr.children].find((c) => c.localName === name);
+    const rf = k("rFonts");
+    add(tally.font, rf ? val(rf, "ascii") || val(rf, "hAnsi") : null, n);
+    add(tally.sz, k("sz") ? val(k("sz")) : null, n);
+    const c = k("color") && val(k("color"));
+    add(tally.color, c && c !== "auto" ? c.toUpperCase() : null, n);
+    const lg = k("lang") && val(k("lang"));             // (RossDraft 1.15.0) the language most words are marked in
+    add(tally.lang, lg || null, n);
+  }
+  const top = (m) => { let best = null, bn = -1; for (const [k, n] of m) if (n > bn) { best = k; bn = n; } return best; };
+  return { font: top(tally.font), sz: top(tally.sz), color: top(tally.color), line: top(tally.line), lang: top(tally.lang) };
+}
+
 async function relsOf(files, path) {
   const out = new Map();
   if (!files.has(path)) return out;
@@ -234,6 +265,53 @@ export async function readDocx(buf, opts = {}) {
   const media = new Map();
   const lines = [];
   const pending = [];
+  const bodyEl = doc.getElementsByTagNameNS(W, "body")[0];
+  const usual = bodyEl ? usualLook(bodyEl) : { font: null, sz: null, color: null, line: null };
+  let docLang = null;
+  // (RossDraft 1.14.0) the usual paragraph's spacing from the styles too (Normal, or the document's defaults): the
+  // line (240: single) and the space after it (twips), for where pages end
+  {
+    const sd = stylesText ? xml(stylesText) : null;
+    const spOf = (el) => el && [...el.getElementsByTagNameNS(W, "spacing")][0];
+    let defs = null, normal = null;
+    if (sd) {
+      defs = spOf([...sd.getElementsByTagNameNS(W, "pPrDefault")][0]);
+      const ns = [...sd.getElementsByTagNameNS(W, "style")].find((s2) => wv(s2, "type") === "paragraph" && (wv(s2, "default") === "1" || wv(s2, "styleId") === "Normal"));
+      normal = spOf(ns && kid(ns, "pPr"));
+    }
+    const pick = (a) => { for (const e of [normal, defs]) { const v = e && wv(e, a); if (v != null && /^\d+$/.test(v)) return +v; } return null; };
+    const rule = (normal && wv(normal, "lineRule")) || (defs && wv(defs, "lineRule")) || "auto";
+    usual.styleLine = rule === "auto" ? pick("line") : null;
+    // (1.15.0) the document's language: its defaults' (or Normal's)
+    if (sd) {
+      const lgOf = (el) => { const l = el && [...el.getElementsByTagNameNS(W, "lang")][0]; return l && wv(l, "val"); };
+      docLang = lgOf([...sd.getElementsByTagNameNS(W, "rPrDefault")][0]) || null;
+    }
+    usual.docLang = docLang;
+    // the space after most paragraphs: their own, or the style's
+    const tally = new Map();
+    for (const p of bodyEl ? kids(bodyEl, "p") : []) {
+      const sp = kid(kid(p, "pPr"), "spacing");
+      const v = sp && wv(sp, "after");
+      const k = v != null && /^\d+$/.test(v) ? +v : "style";
+      tally.set(k, (tally.get(k) || 0) + 1);
+    }
+    let best = "style", bn = -1;
+    for (const [k, n] of tally) if (n > bn) { best = k; bn = n; }
+    usual.after = best === "style" ? pick("after") || 0 : best;
+  }
+  // (RossDraft 1.12.0) tracked changes, in the order they come: id -> { id, kind, author, date, words }
+  // kinds: ins, del (and moves), fmt (the words' formatting), pins / pdel (a paragraph's end added / taken out),
+  // pfmt (a paragraph's settings), rowins / rowdel, tfmt (a table's, a row's or a cell's settings)
+  const changes = new Map();
+  const noteChange = (el, kind, words) => {
+    const id = wv(el, "id");
+    if (id == null) return null;
+    let c = changes.get(id);
+    if (!c) { c = { id, kind, author: wv(el, "author") || "", date: wv(el, "date") || "", words: "" }; changes.set(id, c); }
+    if (words) c.words += words;
+    return id;
+  };
 
   const picture = (rid) => {
     const rel = rels.get(rid);
@@ -246,11 +324,8 @@ export async function readDocx(buf, opts = {}) {
     return base;
   };
 
-  const runsOf = (p, paraFlags, heading, out) => {
-    const run = (r, href) => {
-      const rpr = kid(r, "rPr");
-      const f = new Set(paraFlags);
-      if (rpr) {
+  // a run's look (bold, italic... its own colour, font, size) from its rPr into f; false: hidden text
+  const lookOf = (rpr, f, href) => {
         const rs = kid(rpr, "rStyle");
         if (rs) {
           const cs = wv(rs) || "";
@@ -270,15 +345,90 @@ export async function readDocx(buf, opts = {}) {
         const shd = kid(rpr, "shd");
         if (shd && !["auto", "ffffff", "none", ""].includes((wv(shd, "fill") || "auto").toLowerCase())) f.add("h");
         const va = kid(rpr, "vanish");
-        if (va && !["0", "false"].includes(wv(va) || "true")) return;
+        if (va && !["0", "false"].includes(wv(va) || "true")) return false;
+        // (1.9.0) its own look where it differs from the document's usual
+        if (hl && f.has("h") && !["yellow", "none", "white"].includes(wv(hl) || "yellow")) f.add("hc:" + wv(hl));
+        const col = kid(rpr, "color") && wv(kid(rpr, "color"));
+        if (col && col !== "auto" && /^[0-9A-Fa-f]{6}$/.test(col) && col.toUpperCase() !== usual.color && !href) f.add("c:" + col.toUpperCase());
+        const vs = kid(rpr, "vertAlign") && wv(kid(rpr, "vertAlign"));
+        if (vs === "superscript") f.add("sup"); else if (vs === "subscript") f.add("sub");
+        const rf = kid(rpr, "rFonts");
+        const fn = rf && (wv(rf, "ascii") || wv(rf, "hAnsi"));
+        if (fn && fn !== usual.font && !/["<>]/.test(fn)) f.add("font:" + fn);
+        const sz = kid(rpr, "sz") && wv(kid(rpr, "sz"));
+        if (sz && /^\d+$/.test(sz) && sz !== usual.sz) f.add("sz:" + sz);
+        // (RossDraft 1.15.0) words in another language than most ("lang:fr-FR"), or not checked ("lang:zxx")
+        const np = kid(rpr, "noProof");
+        const lg = kid(rpr, "lang") && wv(kid(rpr, "lang"));
+        if (np && !["0", "false"].includes(wv(np) || "true")) f.add("lang:zxx");
+        else if (lg && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lg) && lg.toLowerCase() !== (usual.lang || docLang || "").toLowerCase()) f.add("lang:" + lg);
+    return true;
+  };
+  // (RossDraft 1.13.0) a field (page number, date, a cross-reference...): one run showing its result, flagged
+  // "fld:<its instruction, URI-encoded>"; a HYPERLINK field: its words a link. A form field, a field in a field, or
+  // one across paragraphs (a contents list made by Word): its words shown, the scene read-only.
+  // (RossDraft 1.14.0) a contents list (Word's TOC field, across paragraphs): its paragraphs' lines are marked
+  // toc: "<level>" + "s" (its first) / "e" (its last); shown as they are, not typed in
+  let tocState = null;
+  const fieldRun = (instr, runs, f0, href) => {
+    const ins = (instr || "").trim();
+    const hl = /^HYPERLINK\s+(?:\\l\s+)?"([^"]+)"/i.exec(ins);
+    if (hl) return runs.filter(Boolean).map((r) => ({ ...r, href: r.href || (/\\l/.test(ins) ? null : hl[1]) }));
+    const text = runs.filter((r) => r && r.t && !r.img).map((r) => r.t).join("").replace(/\n/g, " ");
+    const f = new Set((runs.find((r) => r && r.f) || {}).f || f0 || []);
+    for (const k of [...f]) if (k.startsWith("fld:")) f.delete(k);
+    f.add("fld:" + encodeURIComponent(ins || "PAGE"));
+    return [{ t: text || "[" + (ins.split(/\s+/)[0] || "FIELD").toUpperCase() + "]", f, href }];
+  };
+  const runsOf = (p, paraFlags, heading, out0) => {
+    // (1.13.0) the field being read (Word's begin / instruction / separate / result / end)
+    const fs = { depth: 0, instr: "", res: [], mode: "instr", f: null, odd: false };
+    const out = { push: (x) => (fs.depth > 0 ? (fs.mode === "res" || fs.depth > 1 ? fs.res.push(x) : 0) : out0.push(x)) };
+    const run = (r, href, tc) => {
+      const rpr = kid(r, "rPr");
+      const f = new Set(paraFlags);
+      if (tc) f.add(tc.key);
+      if (rpr) {
+        if (lookOf(rpr, f, href) === false) return;
+        // (1.12.0) its formatting changed, with changes tracked
+        const rc = kid(rpr, "rPrChange");
+        if (rc) {
+          const id = noteChange(rc, "fmt", [...r.getElementsByTagNameNS(W, "t")].map((x) => x.textContent).join(""));
+          if (id != null) {
+            f.add("tf:" + id);
+            // (its look before: for Review ▸ Original)
+            const c = changes.get(id);
+            if (c && !c.old) { const of = new Set(paraFlags); lookOf(kid(rc, "rPr"), of, href); if (heading) of.delete("b"); c.old = [...of]; }
+          }
+        }
       }
+      if (tc) noteChange(tc.el, tc.kind, [...r.getElementsByTagNameNS(W, tc.kind === "del" ? "delText" : "t")].map((x) => x.textContent).join(""));
       if (heading) f.delete("b");
       for (const c of r.children) {
         if (c.namespaceURI === W) {
           const t = c.localName;
-          if (t === "t") { if (c.textContent) out.push({ t: c.textContent, f: new Set(f), href }); }
+          if (t === "fldChar") {
+            const ty = wv(c, "fldCharType");
+            if (ty === "begin") {
+              if (fs.depth === 0) Object.assign(fs, { instr: "", res: [], mode: "instr", f: new Set(f), odd: false, href });
+              else if (!/^\s*TOC\b/i.test(fs.instr)) fs.odd = "a field inside a field";    // (a contents list's page numbers are fields)
+              if (kid(c, "ffData")) fs.odd = "a form field";
+              fs.depth++;
+            } else if (ty === "separate" && fs.depth === 1) fs.mode = "res";
+            else if (ty === "end" && fs.depth === 0 && tocState && tocState.open) tocState.endHere = true;
+            else if (ty === "end" && fs.depth > 0) {
+              fs.depth--;
+              if (fs.depth === 0) {
+                if (fs.odd) { trouble.add(fs.odd); for (const x of fs.res) out0.push(x); }
+                else for (const x of fieldRun(fs.instr, fs.res, fs.f, fs.href)) out0.push(x);
+              }
+            }
+            continue;
+          }
+          if (t === "instrText") { if (fs.depth === 1 && fs.mode === "instr") fs.instr += c.textContent; continue; }
+          if (t === "t" || (t === "delText" && tc && tc.kind === "del")) { if (c.textContent) out.push({ t: c.textContent, f: new Set(f), href }); }
           else if (t === "footnoteReference" || t === "endnoteReference") out.push({ t: noteToken(t[0], wv(c, "id")), f: new Set(f), href });
-          else if (t === "tab" || t === "ptab") out.push({ t: " ", f: new Set(f), href });
+          else if (t === "tab" || t === "ptab") out.push({ t: (tocState && tocState.open) || (fs.depth > 0 && /^\s*TOC\b/i.test(fs.instr)) ? "\t" : " ", f: new Set(f), href });
           else if (t === "br" || t === "cr") { if (wv(c, "type") !== "page") out.push(null); }
           else if (t === "noBreakHyphen") out.push({ t: "-", f: new Set(f), href });
           else if (t === "drawing") {
@@ -295,22 +445,42 @@ export async function readDocx(buf, opts = {}) {
         }
       }
     };
-    const walk = (el, href) => {
+    // (1.12.0) tc: the tracked change the runs are in ({ key: "ti:5" / "td:5", kind, el })
+    const walk = (el, href, tc) => {
       for (const c of el.children) {
         if (c.namespaceURI !== W) continue;
         const t = c.localName;
-        if (t === "r") run(c, href);
+        if (t === "r") run(c, href, tc);
         else if (t === "hyperlink") {
           const rid = c.getAttributeNS(R, "id");
           const h = rid && rels.get(rid) ? rels.get(rid)[0] : null;
-          walk(c, h || href);
-        } else if (["ins", "smartTag", "fldSimple", "customXml"].includes(t)) walk(c, href);
-        else if (t === "sdt") { const sc = kid(c, "sdtContent"); if (sc) walk(sc, href); }
+          walk(c, h || href, tc);
+        } else if (t === "ins" || t === "moveTo") walk(c, href, wv(c, "id") != null ? { key: "ti:" + wv(c, "id"), kind: "ins", el: c } : tc);
+        else if (t === "del" || t === "moveFrom") walk(c, href, wv(c, "id") != null ? { key: "td:" + wv(c, "id"), kind: "del", el: c } : tc);
+        else if (t === "fldSimple") {
+          // (1.13.0) its result's runs made the field's one run
+          const sub = [];
+          const keep = out0;
+          const at = keep.length;
+          walk(c, href, tc);
+          sub.push(...keep.splice(at));
+          for (const x of fieldRun(wv(c, "instr"), sub, null, href)) keep.push(x);
+        }
+        else if (["smartTag", "customXml"].includes(t)) walk(c, href, tc);
+        else if (t === "sdt") { const sc = kid(c, "sdtContent"); if (sc) walk(sc, href, tc); }
       }
     };
-    walk(p, null);
+    walk(p, null, null);
+    if (fs.depth > 0) {
+      if (/^\s*TOC\b/i.test(fs.instr) && fs.depth === 1) {
+        // (1.14.0) a contents list starts here
+        tocState = { open: true, startHere: true, endHere: false };
+      } else trouble.add("a field across paragraphs");
+      for (const x of fs.res) out0.push(x);
+    }
   };
 
+  const olAt = new Map();      // (1.7.0) the Word list each level's numbered items were last in
   const paragraph = (p) => {
     const ppr = kid(p, "pPr");
     let sid = null, num = null, align = null;
@@ -320,6 +490,22 @@ export async function readDocx(buf, opts = {}) {
       if (kid(ppr, "jc")) align = { center: "center", right: "right", end: "right", both: "justify", distribute: "justify" }[wv(kid(ppr, "jc"))] || null;
       const np = kid(ppr, "numPr");
       if (np && kid(np, "numId")) num = [wv(kid(np, "numId")), kid(np, "ilvl") ? +wv(kid(np, "ilvl")) || 0 : 0];
+    }
+    // (1.9.0) its own line spacing (where it differs from the usual), Start on New Page, a page break before it
+    let ls = null, newPage = false, brk = false;
+    if (ppr) {
+      const sp = kid(ppr, "spacing");
+      const line = sp && wv(sp, "line"), rule = sp && wv(sp, "lineRule");
+      if (line && (!rule || rule === "auto") && line !== usual.line) ls = String(Math.round(+line / 240 * 100) / 100);
+      const pb = kid(ppr, "pageBreakBefore");
+      if (pb && !["0", "false", "off"].includes(wv(pb) || "true")) newPage = true;
+    }
+    {
+      const r0 = kids(p, "r")[0];
+      if (r0) {
+        const ks = kids(r0).filter((c) => c.localName !== "rPr" && c.localName !== "lastRenderedPageBreak");
+        if (ks.length === 1 && ks[0].localName === "br" && wv(ks[0], "type") === "page") brk = true;
+      }
     }
     let kind = styles.kind(sid);
     if (num == null && sid) num = styles.num(sid);
@@ -336,17 +522,124 @@ export async function readDocx(buf, opts = {}) {
     const heading = !!kind && kind[0] === "h";
     const code = kind === "code";
     if (code) kind = null;
+    // (1.12.0) its end added or taken out, its settings changed, with changes tracked
+    const tcp = [];
+    if (ppr) {
+      const mrp = kid(ppr, "rPr");
+      for (const [tag, k, c] of [["ins", "pins", "i"], ["moveTo", "pins", "i"], ["del", "pdel", "d"], ["moveFrom", "pdel", "d"]]) {
+        const e = mrp && kid(mrp, tag);
+        if (e) { const id = noteChange(e, k, ""); if (id != null) tcp.push(c + id); }
+      }
+      const pc = kid(ppr, "pPrChange");
+      if (pc) {
+        const id = noteChange(pc, "pfmt", "");
+        if (id != null) {
+          tcp.push("f" + id);
+          // (its alignment before: for Review ▸ Original)
+          const c = changes.get(id), jc = kid(kid(pc, "pPr"), "jc");
+          if (c && !("oldAlign" in c)) c.oldAlign = jc ? { center: "center", right: "right", end: "right", both: "justify", distribute: "justify" }[wv(jc)] || null : null;
+        }
+      }
+    }
     const out = [];
     runsOf(p, sid && !heading && kind !== "quote" ? styles.flags(sid) : new Set(), heading, out);
     const parts = [[]];
     for (const r of out) { if (r === null) parts.push([]); else parts[parts.length - 1].push(r); }
-    return parts.map((runs, k) => ({
+    // (RossDraft 1.7.0) a numbered item in another of Word's lists than the one before it at its level: a fresh
+    // start (Restart Numbering), unless its list's start says it goes on
+    let restart = false;
+    if (kind === "ol" && num != null) {
+      const prev = olAt.get(depth);
+      if (prev != null && prev !== num[0]) restart = true;
+      olAt.set(depth, num[0]);
+      for (const d of [...olAt.keys()]) if (d > depth) olAt.delete(d);
+    } else if (kind !== "ul" && kind !== "ol") olAt.clear();
+    const res = parts.map((runs, k) => ({
       kind: k === 0 || kind === "quote" ? kind : (kind === "ul" || kind === "ol" || heading ? null : kind),
+      restart: k === 0 && restart,
       depth, runs: tidyRuns(runs), code, title: isTitle && k === 0, align: code ? null : align,
+      ls: code ? null : ls, pageBreak: k === 0 && newPage, brk: k === 0 && brk,
+      tcp: k === parts.length - 1 && tcp.length ? tcp.join(" ") : null,
     }));
+    if (tocState && tocState.open) {
+      // (1.14.0) a line of a contents list: its level (Word's TOC 1, TOC 2…), its first and last
+      const nm = ((styles.byId.get(sid) || {}).name || sid || "").toLowerCase();
+      const lv = (/^toc ?(\d)/.exec(nm) || [])[1] || "1";
+      const fin = res.length ? res : [];
+      fin.forEach((ln, k) => { ln.toc = lv + (tocState.startHere && k === 0 ? "s" : "") + (tocState.endHere && k === fin.length - 1 ? "e" : ""); ln.kind = null; });
+      tocState.startHere = false;
+      if (tocState.endHere) tocState = null;
+    }
+    return res;
   };
 
-  const table = (tb) => {
+  // RossDraft 1.8.0: a table as one line, its cells' paragraphs with their formatting, as Ross Writer shows it;
+  // one RossDraft can't write back (merged cells, a table in a table) as before: rows of words, and said so
+  const trouble = new Set();
+  const tableChanges = (tb) => {
+    for (const e of tb.getElementsByTagNameNS(W, "*")) {
+      const l = e.localName, up = e.parentNode && e.parentNode.localName;
+      if ((l === "ins" || l === "del") && up === "trPr") noteChange(e, l === "ins" ? "rowins" : "rowdel", "");
+      else if (l === "tblPrChange" || l === "trPrChange" || l === "tcPrChange" || l === "tblGridChange") noteChange(e, "tfmt", "");
+    }
+  };
+  const table = (tb, idx) => {
+    tableChanges(tb);
+    const nested = [...tb.getElementsByTagNameNS(W, "tc")].some((tc) => tc.getElementsByTagNameNS(W, "tbl").length);
+    if (nested) trouble.add("a table inside a table");
+    if (!nested) {
+      // (RossDraft 1.13.0) merged cells: the cells laid out on the table's grid; one merged into the cell to its left
+      // (Word's gridSpan, hMerge) or into the one above (vMerge) is covered: cover["row.col"] = "l" / "u"
+      const cells = [], cover = {};
+      const empty = () => [{ kind: null, runs: [] }];
+      for (const tr of kids(tb, "tr")) {
+        const r = cells.length;
+        const row = [];
+        const trPr = kid(tr, "trPr");
+        const gb = trPr && kid(trPr, "gridBefore");
+        for (let k = 0; k < (gb ? +wv(gb) || 0 : 0); k++) row.push(empty());
+        for (const tc of kids(tr, "tc")) {
+          const tcPr = kid(tc, "tcPr");
+          const gs = Math.max(1, Math.min(63, +(kid(tcPr, "gridSpan") && wv(kid(tcPr, "gridSpan"))) || 1));
+          const vm = kid(tcPr, "vMerge");
+          const hm = kid(tcPr, "hMerge");
+          const paras = [];
+          for (const p of kids(tc, "p")) {
+            for (const ln of paragraph(p)) {
+              paras.push({ kind: null, runs: ln.runs.filter((x) => !x.img), align: ln.align || null });
+            }
+          }
+          if (tc.getElementsByTagNameNS(W, "drawing").length || tc.getElementsByTagNameNS(W, "pict").length) trouble.add("a picture in a table");
+          const col = row.length;
+          row.push(paras.length ? paras : empty());
+          if (vm && wv(vm) !== "restart" && r > 0) cover[r + "." + col] = "u";
+          else if (hm && wv(hm) !== "restart" && col > 0) cover[r + "." + col] = "l";
+          for (let k = 1; k < gs; k++) { cover[r + "." + row.length] = "l"; row.push(empty()); }
+        }
+        if (row.length) cells.push(row);
+      }
+      if (cells.length) {
+        const w = Math.max(...cells.map((r) => r.length));
+        for (const r of cells) while (r.length < w) r.push([{ kind: null, runs: [] }]);
+        // a cell "merged into the one above" where there's nothing above to merge into: a cell of its own
+        for (const k of Object.keys(cover)) {
+          const [r, c] = k.split(".").map(Number);
+          if (cover[k] === "u" && (r === 0 || cover[(r - 1) + "." + c] === "l")) delete cover[k];
+          if (cover[k] === "l" && c === 0) delete cover[k];
+        }
+        const bd = kid(kid(tb, "tblPr"), "tblBorders");
+        const off = (e) => ["none", "nil"].includes(e.getAttributeNS(W, "val") || e.getAttribute("w:val"));
+        // (no lines of its own and no table style: Word shows none)
+        const noLines = bd ? kids(bd).length > 0 && kids(bd).every(off) : !kid(kid(tb, "tblPr"), "tblStyle");
+        const ln = { kind: "table", runs: [], cells, noLines, code: false, depth: 1 };
+        if (Object.keys(cover).length) ln.cover = cover;
+        const gw = kids(kid(tb, "tblGrid"), "gridCol").map((g) => parseInt(g.getAttributeNS(W, "w") || g.getAttribute("w:w") || "0", 10));
+        if (gw.length === w && gw.every((x) => x > 0)) ln.widths = gw;
+        if (idx != null) ln.src = idx;
+        lines.push(ln);
+        return;
+      }
+    }
     const rows = [];
     for (const tr of kids(tb, "tr")) {
       const cells = [];
@@ -378,8 +671,12 @@ export async function readDocx(buf, opts = {}) {
         const ls = paragraph(c);
         if (top) ls.forEach((ln) => { ln.src = idx; });
         lines.push(...ls);
-      } else if (c.localName === "tbl") table(c);
-      else if (c.localName === "sdt") { const sc = kid(c, "sdtContent"); if (sc) block(sc); }
+      } else if (c.localName === "tbl") table(c, top ? idx : null);
+      else if (c.localName === "sdt") {
+        // (1.14.0: kept whole when nothing in it changes, a contents list's content control say)
+        const sc = kid(c, "sdtContent");
+        if (sc) { const at = lines.length; block(sc); if (top) for (let k = at; k < lines.length; k++) lines[k].src = idx; }
+      }
       else if (c.localName === "ins" || c.localName === "customXml") block(c);
     });
   };
@@ -405,10 +702,21 @@ export async function readDocx(buf, opts = {}) {
       notes.set(kind + (n.getAttributeNS(W, "id") || n.getAttribute("w:id")), paras.join("\n").replace(/^\s+/, ""));
     }
   }
-  if (opts.keep) return { lines, media, title, files, docText, notes };
+  // (RossDraft 1.14.0) the page: its size and margins (twips), from the last section
+  let page = null;
+  {
+    const secs = bodyEl ? kids(bodyEl, "sectPr") : [];
+    const sp = secs[secs.length - 1];
+    const num = (el, a, d) => { const v = el && wv(el, a); return v != null && /^-?\d+$/.test(v) ? +v : d; };
+    const sz = sp && kid(sp, "pgSz"), mar = sp && kid(sp, "pgMar");
+    page = { w: num(sz, "w", 11906), h: num(sz, "h", 16838), landscape: !!(sz && wv(sz, "orient") === "landscape"),
+      top: Math.abs(num(mar, "top", 1440)), bottom: Math.abs(num(mar, "bottom", 1440)), left: num(mar, "left", 1440), right: num(mar, "right", 1440),
+      header: num(mar, "header", 708), footer: num(mar, "footer", 708) };
+  }
+  if (opts.keep) return { lines, media, title, files, docText, notes, trouble: [...trouble], usual, changes: [...changes.values()], page };
   const tidy = [];
   for (const ln of lines) {
-    const empty = !ln.runs.some((r) => r.t.trim()) && !ln.kind;
+    const empty = !ln.runs.some((r) => r.t.trim()) && !ln.kind && !ln.cells;
     if (empty && (!tidy.length || tidy[tidy.length - 1]._empty)) continue;
     ln._empty = empty;
     tidy.push(ln);
@@ -434,16 +742,29 @@ export function splitSections(lines) {
 // wordio lines -> md.js lines (lists deeper than one get a marker with their indent)
 export function toNoteLines(lines, picture) {
   return lines.map((ln) => {
+    if (ln.kind === "table" && ln.cells) {
+      const out = { kind: "table", runs: [], cells: ln.cells.map((r) => r.map((c) => toNoteLines(c, picture).map((p) => ({ kind: null, runs: p.runs })))) };
+      if (ln.noLines) out.noLines = true;
+      if (ln.widths) out.widths = ln.widths.slice();
+      if (ln.cover) out.cover = { ...ln.cover };          // (1.13.0) merged cells
+      return out;
+    }
     if (ln.code) {
       const t = ln.runs.map((r) => r.t).join("");
       return { kind: null, runs: [{ t, f: new Set() }], raw: t, code: true };
     }
     const out = { kind: ln.kind, mark: null, runs: [] };
     if (ln.align) out.align = ln.align;
+    if (ln.ls) out.ls = ln.ls;                 // (1.9.0)
+    if (ln.pageBreak) out.newpage = true;
+    if (ln.brk) out.brk = true;
+    if (ln.tcp) out.tcp = ln.tcp;              // (1.12.0)
+    if (ln.toc) out.toc = ln.toc;              // (1.14.0)
     if ((ln.kind === "ul" || ln.kind === "ol") && ln.depth > 1) {
       const lead = "  ".repeat(ln.depth - 1);
       out.mark = ln.kind === "ul" ? "ul:" + lead + "- " : "ol:" + lead + "\u0000. ";
     }
+    if (ln.kind === "ol" && ln.restart) out.restart = true;
     for (const r of ln.runs) {
       if (r.img) { const target = picture(r.img); if (target) out.runs.push({ t: OBJ, f: new Set(), img: { src: "", size: "", target } }); continue; }
       out.runs.push({ t: r.t.replace(/\n/g, " "), f: new Set(r.f), href: r.href || null });
@@ -454,14 +775,23 @@ export function toNoteLines(lines, picture) {
 
 // md.js lines -> wordio lines
 export function fromNoteLines(lines) {
-  const { depthOf } = md.listLayout(lines);
+  const { depthOf, restarts } = md.listLayout(lines);
   return lines.map((ln, k) => {
+    if (ln.kind === "table" && ln.cells) {
+      const cells = ln.cells.map((r) => r.map((c) => fromNoteLines(c.map((p) => ({ kind: null, runs: p.runs || [] })))
+        .map((p) => ({ kind: null, depth: 1, code: false, align: null, restart: false, runs: p.runs }))));
+      // (table: the rows' words, for the writers that only know those: RTF, e-book, print)
+      return { kind: "table", depth: 1, code: false, runs: [], cells, noLines: !!ln.noLines, equal: !!ln.equal,
+        widths: ln.widths && ln.widths.length ? ln.widths.slice() : null, cover: ln.cover ? { ...ln.cover } : null,
+        table: cells.map((r) => r.map((c) => c.map((p) => p.runs.map((x) => x.t || "").join("")).join(" "))) };
+    }
     if (ln.raw != null && (ln.code || ln.runs.map((r) => r.t).join("") === ln.raw)) {
       return { kind: null, depth: 1, code: !!ln.code, runs: [{ t: ln.runs.map((r) => r.t).join(""), f: new Set() }] };
     }
     const heading = !!ln.kind && ln.kind[0] === "h";
     return {
-      kind: ln.kind, depth: depthOf[k] || 1, code: false, align: ln.align || null,
+      kind: ln.kind, depth: depthOf[k] || 1, code: false, align: ln.align || null, restart: !!restarts[k],
+      ls: ln.ls || null, pageBreak: !!ln.newpage || !!ln.pageBreak, brk: !!ln.brk, tcp: ln.tcp || null, toc: ln.toc || null,
       runs: ln.runs.map((r) => (r.img ? { t: OBJ, f: new Set(), img: r.img }
         : { t: r.t.split(OBJ).join(""), f: heading ? new Set([...r.f].filter((x) => x !== "b")) : r.f, href: r.href || null })),
     };
@@ -547,7 +877,7 @@ function numberingXml(nOrdered) {
       out += bullet
         ? `<w:lvl w:ilvl="${k}"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="${"•◦▪"[k % 3]}"/>` +
           `<w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${ind}" w:hanging="360"/></w:pPr></w:lvl>`
-        : `<w:lvl w:ilvl="${k}"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%${k + 1}."/>` +
+        : `<w:lvl w:ilvl="${k}"><w:start w:val="1"/><w:numFmt w:val="${["decimal", "lowerLetter", "lowerRoman"][k % 3]}"/><w:lvlText w:val="%${k + 1}."/>` +
           `<w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${ind}" w:hanging="360"/></w:pPr></w:lvl>`;
     }
     return out;
@@ -570,8 +900,18 @@ export function rpr(f, link) {
   if (f.has("b")) p += "<w:b/><w:bCs/>";
   if (f.has("i")) p += "<w:i/><w:iCs/>";
   if (f.has("s")) p += "<w:strike/>";
-  if (f.has("h")) p += '<w:highlight w:val="yellow"/>';   // highlight before u: Word's order
+  const v = (pre) => { const k = [...f].find((x2) => x2.startsWith(pre)); return k ? k.slice(pre.length) : null; };
+  // (1.9.0) the words' own look; CT_RPr's order: rFonts, b, i, strike, color, sz, highlight, u, vertAlign
+  const font = v("font:"), col = v("c:"), sz = v("sz:"), hc = v("hc:");
+  if (font) p = `<w:rFonts w:ascii="${xa(font)}" w:hAnsi="${xa(font)}" w:cs="${xa(font)}"/>` + p;
+  if (col) p += `<w:color w:val="${col}"/>`;
+  if (sz) p += `<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>`;
+  if (f.has("h")) p += `<w:highlight w:val="${hc || "yellow"}"/>`;   // highlight before u: Word's order
   if (f.has("u") && !link) p += '<w:u w:val="single"/>';
+  if (f.has("sup")) p += '<w:vertAlign w:val="superscript"/>'; else if (f.has("sub")) p += '<w:vertAlign w:val="subscript"/>';
+  const lg = v("lang:");                                            // (1.15.0) lang last (CT_RPr's order); noProof after strike
+  if (lg === "zxx") p = p.includes("<w:strike/>") ? p.replace("<w:strike/>", "<w:strike/><w:noProof/>") : p.replace(/^(<w:rFonts[^>]*\/>)?((?:<w:b\/><w:bCs\/>)?(?:<w:i\/><w:iCs\/>)?)/, (m) => m + "<w:noProof/>");
+  else if (lg) p += `<w:lang w:val="${xa(lg)}"/>`;
   return p ? `<w:rPr>${p}</w:rPr>` : "";
 }
 
@@ -629,13 +969,52 @@ export function tableXml(rows, width = 9072) {
     "</w:tbl>";
 }
 
+// RossDraft 1.8.0: a table line with its cells' formatting (bold, italic, underline, strikethrough,
+// highlighting), even columns, thin lines (none when noLines). rowsOrLine: a table line, or Compile's rows of words
+export function cellsTableXml(ln, width = 9072) {
+  const rows = ln.cells || [];
+  const n = Math.max(1, ...rows.map((r) => r.length));
+  const cw = Math.floor(width / n);
+  // (1.8.1) the widths the page gave them (dragged), scaled to the text's width
+  const ws = ln.widths && ln.widths.length === n && !ln.equal ? (() => {
+    const sum = ln.widths.reduce((a, b2) => a + b2, 0) || 1;
+    return ln.widths.map((x) => Math.max(200, Math.round(x * Math.min(1, width / sum))));
+  })() : Array(n).fill(cw);
+  const b = (side) => ln.noLines ? `<w:${side} w:val="nil"/>` : `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="808080"/>`;
+  const runX = (r) => {
+    const t = (r.t || "").split(OBJ).join("");
+    if (!t) return "";
+    const f = r.f || new Set();
+    const pr = (f.has("b") ? "<w:b/>" : "") + (f.has("i") ? "<w:i/>" : "") + (f.has("s") ? "<w:strike/>" : "") +
+      (f.has("h") ? '<w:highlight w:val="yellow"/>' : "") + (f.has("u") ? '<w:u w:val="single"/>' : "");
+    return `<w:r>${pr ? `<w:rPr>${pr}</w:rPr>` : ""}<w:t xml:space="preserve">${x(t)}</w:t></w:r>`;
+  };
+  const para = (p) => `<w:p><w:pPr><w:ind w:firstLine="0"/>${p.align ? `<w:jc w:val="${p.align === "justify" ? "both" : p.align}"/>` : ""}</w:pPr>` +
+    (p.runs || []).map(runX).join("") + "</w:p>";
+  return `<w:tbl><w:tblPr><w:tblW w:w="${ws.reduce((a, b2) => a + b2, 0)}" w:type="dxa"/><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map(b).join("")}</w:tblBorders>` +
+    '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
+    `<w:tblGrid>${ws.map((x2) => `<w:gridCol w:w="${x2}"/>`).join("")}</w:tblGrid>` +
+    rows.map((r, ri) => `<w:tr>${Array.from({ length: n }, (_, k) => {
+      // (1.13.0) merged cells: one tc for a cell and those merged into it from the right; vMerge down
+      const cv = ln.cover || {};
+      if (cv[ri + "." + k] === "l") return "";
+      let span = 1;
+      while (k + span < n && cv[ri + "." + (k + span)] === "l") span++;
+      const vm = cv[ri + "." + k] === "u" ? "<w:vMerge/>" : cv[(ri + 1) + "." + k] === "u" ? '<w:vMerge w:val="restart"/>' : "";
+      const wsum = ws.slice(k, k + span).reduce((a, b2) => a + b2, 0);
+      return `<w:tc><w:tcPr><w:tcW w:w="${wsum}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}${vm}</w:tcPr>` +
+        ((cv[ri + "." + k] !== "u" && r[k] && r[k].length ? r[k] : [{ runs: [] }]).map(para).join("")) + "</w:tc>";
+    }).join("")}</w:tr>`).join("") +
+    "</w:tbl>";
+}
+
 export async function writeDocx(lines, pictureBytes, title = "", font = "Cambria", opts = {}) {
   const body = [], rels = [], media = [], usedNotes = [];
   const links = new Map();
   let nOrdered = 0, runId = null;
   const orderedIds = lines.map((ln) => {
     if (ln.kind === "ul" || ln.kind === "ol") {
-      if (runId == null) { nOrdered += 1; runId = nOrdered + 1; }
+      if (runId == null || (ln.kind === "ol" && ln.restart)) { nOrdered += 1; runId = nOrdered + 1; }
       return runId;
     }
     runId = null;
@@ -672,6 +1051,7 @@ export async function writeDocx(lines, pictureBytes, title = "", font = "Cambria
   for (let k = 0; k < lines.length; k++) {
     const ln = lines[k];
     const kind = ln.kind;
+    if (ln.cells) { body.push(cellsTableXml(ln, 11906 - 2 * (opts.margins || 1417))); continue; }
     if (ln.table) { body.push(tableXml(ln.table, 11906 - 2 * (opts.margins || 1417))); continue; }
     // the paragraph's settings, in the order Word's schema has them
     let style = "", num = "", spacing = "", ind = "", jc = "";
@@ -693,8 +1073,13 @@ export async function writeDocx(lines, pictureBytes, title = "", font = "Cambria
     const align = ln.align || ((kind === "h1" || kind === "h2") && opts.headingsPlain ? "center" : null) ||
       (opts.justify && isBody ? "justify" : null);
     if (align && !ln.code) jc = `<w:jc w:val="${align === "justify" ? "both" : align}"/>`;
+    // (1.9.0) the paragraph's own line spacing
+    if (ln.ls && !ln.code) {
+      const line = ` w:line="${Math.round(+ln.ls * 240)}" w:lineRule="auto"`;
+      spacing = spacing ? spacing.replace("/>", line + "/>") : `<w:spacing${line}/>`;
+    }
     const ppr = style + (ln.pageBreak ? "<w:pageBreakBefore/>" : "") + num + spacing + ind + jc;
-    let out = "<w:p>" + (ppr ? `<w:pPr>${ppr}</w:pPr>` : "");
+    let out = "<w:p>" + (ppr ? `<w:pPr>${ppr}</w:pPr>` : "") + (ln.brk ? '<w:r><w:br w:type="page"/></w:r>' : "");
     for (const r of ln.runs || []) {
       if (r.img) { out += await pictureXml(r.img); continue; }
       const t = r.t.split(OBJ).join("");

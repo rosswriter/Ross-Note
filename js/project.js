@@ -12,10 +12,10 @@
 //
 // For the rest of Ross Note an entry looks like a note: its text is "# Title" and the scene as Markdown,
 // with the scene's pictures as media/<id>/<name> (kept in memory, never written as files).
-import * as md from "./md.js?v=1.8.3";
-import * as wordio from "./wordio.js?v=1.8.3";
-import { blockers, patchDocx, sigOf, readComments, commentEdit } from "./wordpatch.js?v=1.8.3";
-import * as rtf from "./rtf.js?v=1.9.22";
+import * as md from "./md.js?v=1.10.0";
+import * as wordio from "./wordio.js?v=1.10.0";
+import { blockers, patchDocx, sigOf, readComments, commentEdit, stripColours, readBookmarks, bookmarkEdit, changeOp, readHF, writeHF, setChangeInfo, writePage } from "./wordpatch.js?v=1.10.0";
+import * as rtf from "./rtf.js?v=1.10.0";
 
 export const PROJECT_EXT = ".rwproj";
 const FORMAT = "ross-writer-project";
@@ -236,6 +236,14 @@ export class ProjectStore {
     this.scenes.set(raw.id, sc);
     n.readOnly = sc.readOnly;
     n.comments = sc.comments || [];
+    n.changes = sc.changes || [];            // (RossDraft 1.12.0) its tracked changes [{id, kind, author, date, words}]
+    n.usz = sc.usual && sc.usual.sz ? +sc.usual.sz : 24;      // (1.9.0) the words' usual size, for those of their own
+    n.pageInfo = sc.page || null;            // (1.14.0) its page: size and margins (twips)
+    n.uline = sc.usual && (sc.usual.line || sc.usual.styleLine) ? +(sc.usual.line || sc.usual.styleLine) : 240;   // (1.14.0) its usual line spacing (240: single)
+    n.uafter = sc.usual && sc.usual.after ? +sc.usual.after : 0;  // (1.14.0) and the space after its paragraphs (twips)
+    // (1.15.0) the language most of its words are in: not English's (Word's templates say en-US whatever you write in;
+    // Review ▸ Language… or English (UK) decides that)
+    { const lg = sc.usual ? sc.usual.lang || sc.usual.docLang || null : null; n.lang = lg && !/^en\b/i.test(lg) ? lg : null; }
     n.fnotes = new Map(sc.notes || []);     // RossDraft 1.2: the scene's footnotes and endnotes, "f17" -> words
     n.fnDirty = false;
     n.modified = file.lastModified;
@@ -251,7 +259,7 @@ export class ProjectStore {
 
   async readScene(id, buf) {
     const got = await wordio.readDocx(buf, { keep: true });
-    const ro = blockers(got.docText);
+    const ro = blockers(got.docText).concat(got.trouble || []);      // (1.8.0: tables RossDraft can't keep)
     for (const [name, data] of got.media) {
       const ext = name.split(".").pop().toLowerCase();
       const type = { png: "image/png", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml" }[ext] || "image/jpeg";
@@ -272,7 +280,7 @@ export class ProjectStore {
     let comments = [];
     try { comments = await readComments(got.files); } catch (e) { comments = []; }
     return { lines: got.lines, sigs, files: got.files, trailing, readOnly: ro.length ? ro : null, noteLines, text, comments,
-      notes: got.notes || new Map() };
+      notes: got.notes || new Map(), usual: got.usual || null, changes: got.changes || [], page: got.page || null };
   }
 
   // the scene's own pictures by their names (as the scene has them); others stay as they are
@@ -346,6 +354,7 @@ export class ProjectStore {
     const bytes = (img) => this.pictureBytes(img);
     let blob;
     const notes = n.fnotes || new Map();
+    setChangeInfo(n.changes);              // (1.13.0) the changes made here: their author and time
     if (sc && sc.files) blob = await patchDocx(sc.files, sc.lines, sc.sigs, wl, bytes, notes);
     else {
       const tpl = await this.findTemplate();
@@ -403,6 +412,118 @@ export class ProjectStore {
     const now = this.scenes.get(n.raw.id);
     if (now) { now.shown = keep; now.shownTitle = n.title(); }
     return n.comments;
+  }
+
+  // RossDraft 1.7.0: bookmarks in this entry's Word file (Word's own, as Ross Writer's)
+  async bookmarks(n) {
+    let sc = this.scenes.get(n.raw.id);
+    if (!sc && n.raw && !n.raw.pdf) { try { await this.load(n); } catch (e) { return []; } sc = this.scenes.get(n.raw.id); }
+    if (!sc || !sc.files) return [];
+    try { return await readBookmarks(sc.files); } catch (e) { return []; }
+  }
+
+  async bookmarkOp(n, op) {
+    const sc = this.scenes.get(n.raw.id);
+    if (!sc || !sc.files) throw new Error("This entry has no Word file to keep a bookmark in yet: type something in it first.");
+    const o = { ...op };
+    if (op.kind === "add") {
+      if (op.line < 1) throw new Error("A bookmark goes in the scene's words, not on its title.");
+      [o.sp, o.so] = this.placeOf(sc, op.pageLines, op.line, op.pos);
+    }
+    const blob = await bookmarkEdit(sc.files, o);
+    const [d, name] = await this.sceneFile(n.raw, true);
+    await writeFile(d, name, blob);
+    n.raw.modified = nowIso();
+    await this.saveProject();
+    const keep = n.text;
+    await this.load(n, true);
+    n.text = keep;
+    const now = this.scenes.get(n.raw.id);
+    if (now) { now.shown = keep; now.shownTitle = n.title(); }
+  }
+
+  // RossDraft 1.12.0: tracked changes accepted or rejected in this entry's Word file (op: { ids | null, accept })
+  // -> how many; the scene read again (a read-only one too: only the changes are touched)
+  async changeOp(n, op) {
+    let sc = this.scenes.get(n.raw.id);
+    if (!sc && n.raw && !n.raw.pdf) { try { await this.load(n); } catch (e) { return 0; } sc = this.scenes.get(n.raw.id); }
+    if (!sc || !sc.files) return 0;
+    if (this.canWrite === false) throw new Error("There's no permission to save into this file.");
+    const got = await changeOp(sc.files, op);
+    if (!got.count) return 0;
+    const [d, name] = await this.sceneFile(n.raw, true);
+    // (the file as it was, for Undo)
+    try { this.lastChange = { id: n.raw.id, bytes: new Uint8Array(await (await (await d.getFileHandle(name)).getFile()).arrayBuffer()) }; }
+    catch (e) { this.lastChange = null; }
+    await writeFile(d, name, got.blob);
+    n.raw.modified = nowIso();
+    await this.saveProject();
+    await this.load(n, true);
+    return got.count;
+  }
+
+  // RossDraft 1.13.0: this Word file's header and footer ({ hf, props, elaborate, has }), and new ones written into it
+  async headerFooter(n) {
+    let sc = this.scenes.get(n.raw.id);
+    if (!sc && n.raw && !n.raw.pdf) { try { await this.load(n); } catch (e) { return null; } sc = this.scenes.get(n.raw.id); }
+    if (!sc || !sc.files) return null;
+    return readHF(sc.files);
+  }
+  async setHeaderFooter(n, hf, props) {
+    const sc = this.scenes.get(n.raw.id);
+    if (!sc || !sc.files) return false;
+    if (this.canWrite === false) throw new Error("There's no permission to save into this file.");
+    const blob = await writeHF(sc.files, hf, props);
+    const [d, name] = await this.sceneFile(n.raw, true);
+    await writeFile(d, name, blob);
+    n.raw.modified = nowIso();
+    await this.saveProject();
+    await this.load(n, true);
+    return true;
+  }
+
+  // RossDraft 1.14.0: Page Setup: the page's size, orientation and margins (twips) written into this Word file
+  async setPageSetup(n, ps) {
+    let sc = this.scenes.get(n.raw.id);
+    if (!sc && n.raw && !n.raw.pdf) { try { await this.load(n); } catch (e) { return false; } sc = this.scenes.get(n.raw.id); }
+    if (!sc || !sc.files) return false;
+    if (this.canWrite === false) throw new Error("There's no permission to save into this file.");
+    const blob = await writePage(sc.files, ps);
+    const [d, name] = await this.sceneFile(n.raw, true);
+    await writeFile(d, name, blob);
+    n.raw.modified = nowIso();
+    await this.saveProject();
+    await this.load(n, true);
+    return true;
+  }
+
+  // the last accept or reject taken back: the file as it was before it
+  async undoChange(n) {
+    const u = this.lastChange;
+    if (!u || u.id !== n.raw.id) return false;
+    const [d, name] = await this.sceneFile(n.raw, true);
+    await writeFile(d, name, new Blob([u.bytes]));
+    this.lastChange = null;
+    n.raw.modified = nowIso();
+    await this.saveProject();
+    await this.load(n, true);
+    return true;
+  }
+
+  // RossDraft 1.7.0: Remove Text Colours from this entry's Word file (-> how many places)
+  async stripColours(n) {
+    let sc = this.scenes.get(n.raw.id);
+    if (!sc && n.raw && !n.raw.pdf) { try { await this.load(n); } catch (e) { return 0; } sc = this.scenes.get(n.raw.id); }
+    if (!sc || !sc.files) return 0;              // (a read-only scene too: only the lettering's colour changes)
+    const got = await stripColours(sc.files);
+    if (!got) return 0;
+    const [d, name] = await this.sceneFile(n.raw, true);
+    await writeFile(d, name, got.blob);
+    n.raw.modified = nowIso();
+    await this.saveProject();
+    // (1.9.0: the page shows the words' colours now: it's given the scene as it is without them)
+    await this.load(n, true);
+    return got.count;
   }
 
   async findTemplate() {
@@ -529,6 +650,18 @@ export class ProjectStore {
       for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
       return await (await d.getFileHandle(parts[parts.length - 1])).getFile();
     } catch (e) { return null; }
+  }
+
+  // 1.19.1: a research PDF written back (its highlights and comments saved into it)
+  async writePdf(n, bytes) {
+    const rel = n.raw && n.raw.pdf;
+    if (!rel || /^([a-z]:[\\/]|[\\/])/i.test(rel)) throw new Error("This entry's PDF isn't in the project folder.");
+    const parts = String(rel).split(/[\\/]+/).filter(Boolean);
+    let d = this.handle;
+    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
+    const w = await (await d.getFileHandle(parts[parts.length - 1])).createWritable();
+    await w.write(bytes);
+    await w.close();
   }
 
   // Notes ▸ Add a PDF…: a PDF entry (left out of Compile), its file copied into the project, as Ross Writer

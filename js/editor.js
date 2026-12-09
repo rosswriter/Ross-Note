@@ -1,6 +1,6 @@
 // The page: one <div class="ln"> per line of the note, with the formatting as
 // ordinary elements. Read back to lines (md.js) to save.
-import * as md from "./md.js?v=1.9.22";
+import * as md from "./md.js?v=1.10.0";
 
 const HL = "#ffd54f";
 
@@ -38,14 +38,160 @@ export function numberNotes(page) {
   return labels;
 }
 
+// RossDraft 1.8.0: a table, as one line of the page: the table itself can't be typed over (contenteditable
+// false), its cells can (each cell's paragraphs a <div class="cp">). md.js has the line; readLine reads it back.
+export function tableElement(ln) {
+  const div = document.createElement("div");
+  div.className = "ln tline";
+  div.dataset.kind = "table";
+  div.contentEditable = "false";
+  if (ln.noLines) div.dataset.nolines = "1";
+  if (ln.equal) div.dataset.equal = "1";
+  const t = document.createElement("table");
+  t.className = "rtable";
+  const tb = document.createElement("tbody");
+  const w = Math.max(1, ...(ln.cells || []).map((r) => r.length));
+  if (ln.widths && ln.widths.length === w) setWidths(t, ln.widths);
+  (ln.cells || []).forEach((row, r) => {
+    const tr = document.createElement("tr");
+    for (let c = 0; c < w; c++) {
+      const td = cellElement(row[c] || []);
+      const m = ln.cover && ln.cover[r + "." + c];
+      if (m === "l" || m === "u") td.dataset.m = m;
+      tr.appendChild(td);
+    }
+    tb.appendChild(tr);
+  });
+  t.appendChild(tb);
+  div.appendChild(t);
+  applySpans(t);
+  return div;
+}
+// (RossDraft 1.13.0) merged cells: every cell of the grid is there; one merged into the cell to its left (data-m="l")
+// or above ("u") is hidden, and the cell it's merged into spans it
+export function applySpans(t) {
+  const rows = [...t.querySelectorAll(":scope > tbody > tr")].map((tr) => [...tr.children].filter((c) => c.tagName === "TD"));
+  rows.forEach((row, r) => row.forEach((td, c) => {
+    const m = td.dataset.m;
+    td.classList.toggle("covered", m === "l" || m === "u");
+    if (m === "l" || m === "u") { td.colSpan = 1; td.rowSpan = 1; return; }
+    let cs = 1, rs = 1;
+    while (row[c + cs] && row[c + cs].dataset.m === "l") cs++;
+    while (rows[r + rs] && rows[r + rs][c] && rows[r + rs][c].dataset.m === "u") rs++;
+    td.colSpan = cs;
+    td.rowSpan = rs;
+  }));
+}
+// (1.8.1) the columns' widths (Word's twips) as a <colgroup>: each column its share of the table
+export function setWidths(t, widths) {
+  let cg = t.querySelector(":scope > colgroup");
+  if (!widths) { if (cg) cg.remove(); t.classList.remove("fixed"); return; }
+  if (!cg) { cg = document.createElement("colgroup"); t.insertBefore(cg, t.firstChild); }
+  cg.textContent = "";
+  const sum = widths.reduce((a, b) => a + b, 0) || 1;
+  for (const x of widths) {
+    const c = document.createElement("col");
+    c.dataset.w = String(Math.round(x));
+    c.style.width = (100 * x / sum).toFixed(3) + "%";
+    cg.appendChild(c);
+  }
+  t.classList.add("fixed");
+}
+export function widthsOf(t) {
+  const cols = t.querySelectorAll(":scope > colgroup > col");
+  return cols.length ? [...cols].map((c) => +c.dataset.w || 0) : null;
+}
+export function cellElement(paras) {
+  const td = document.createElement("td");
+  td.contentEditable = "true";
+  td.className = "rcell";
+  for (const p of paras.length ? paras : [{ kind: null, runs: [] }]) {
+    const d = lineElement({ kind: null, runs: p.runs || [], align: p.align });
+    d.className = "cp";
+    td.appendChild(d);
+  }
+  return td;
+}
+// a cell's paragraphs, however the browser's editing left them (stray words, <br>s, <div>s)
+export function readCell(td) {
+  const paras = [];
+  let loose = null;
+  const flush = () => { if (loose) { paras.push(readLine(loose)); loose = null; } };
+  for (const c of td.childNodes) {
+    if (c.nodeType === 1 && (c.tagName === "DIV" || c.tagName === "P")) {
+      flush();
+      paras.push(readLine(c));
+    } else if (c.nodeType === 1 && c.tagName === "BR") {
+      if (loose) flush(); else if (paras.length || c.nextSibling) paras.push({ kind: null, runs: [] });
+    } else {
+      if (!loose) loose = document.createElement("div");
+      loose.appendChild(c.cloneNode(true));
+    }
+  }
+  flush();
+  for (const p of paras) { p.kind = null; delete p.mark; delete p.restart; }
+  if (!paras.length) paras.push({ kind: null, runs: [] });
+  return paras;
+}
+export function readTable(div) {
+  const ln = { kind: "table", runs: [], cells: [] };
+  const cover = {};
+  [...div.querySelectorAll(":scope > table > tbody > tr")].forEach((tr, r) => {
+    const tds = [...tr.children].filter((c) => c.tagName === "TD");
+    tds.forEach((td, c) => { if (td.dataset.m === "l" || td.dataset.m === "u") cover[r + "." + c] = td.dataset.m; });
+    ln.cells.push(tds.map((td) => (td.dataset.m ? [{ kind: null, runs: [] }] : readCell(td))));
+  });
+  if (Object.keys(cover).length) ln.cover = cover;
+  if (div.dataset.nolines) ln.noLines = true;
+  if (div.dataset.equal) ln.equal = true;
+  const t = div.querySelector(":scope > table");
+  const ws = t && widthsOf(t);
+  const n = Math.max(0, ...ln.cells.map((r) => r.length));
+  if (ws && ws.length === n && ws.every((x) => x > 0)) ln.widths = ws;
+  return ln;
+}
+const isCellStart = (c) => c.nodeType === 1 && (c.tagName === "TD" || c.tagName === "TR" || (c.classList && c.classList.contains("cp"))) && !!c.previousElementSibling;
+
+// (RossDraft 1.9.0) the words' own look: colour, font, size (shown against the scene's usual size, --usz)
+export const HLS = { yellow: "#fff176", green: "#b9f6ca", cyan: "#b2ebf2", magenta: "#f8bbd0", lightGray: "#e0e0e0",
+  red: "#ffcdd2", blue: "#bbdefb", darkYellow: "#e6d690", darkGreen: "#a5d6a7", darkCyan: "#80cbc4", darkMagenta: "#ce93d8",
+  darkRed: "#ef9a9a", darkBlue: "#9fa8da", darkGray: "#bdbdbd", black: "#9e9e9e" };
+function lookWrap(f, wrap) {
+  for (const k of f) {
+    if (k.startsWith("c:")) wrap("span", "color: #" + k.slice(2) + ";", { rd: k });
+  }
+  for (const k of f) {
+    if (k.startsWith("sz:")) wrap("span", `font-size: calc(1em * ${+k.slice(3)} / var(--usz, 24));`, { rd: k });
+  }
+  for (const k of f) {
+    if (k.startsWith("font:")) wrap("span", `font-family: "${k.slice(5).replace(/"/g, "")}", var(--page-font, serif);`, { rd: k });
+  }
+  for (const k of f) {
+    if (k.startsWith("lang:")) wrap("span", "", { rd: k, lang: k.slice(5) });     // (1.15.0) another language
+  }
+}
 export function lineElement(ln) {
+  if (ln.kind === "table") return tableElement(ln);
   const div = document.createElement("div");
   div.className = "ln";
   if (ln.kind) div.dataset.kind = ln.kind;
   if (ln.mark) div.dataset.mark = ln.mark;
+  if (ln.restart) div.dataset.restart = "1";
   if (ln.raw != null) div.dataset.raw = ln.raw;
   if (ln.code) div.dataset.code = "1";
   if (ln.align && !ln.code && md.ALIGNS.includes(ln.align)) div.dataset.align = ln.align;
+  // (RossDraft 1.9.0) its own line spacing; Start on New Page; a page break before it
+  if (ln.ls && !ln.code) { div.dataset.ls = String(ln.ls); div.style.setProperty("--ls", String(ln.ls)); }
+  if (ln.newpage) div.dataset.newpage = "1";
+  if (ln.brk) div.dataset.pagebreak = "1";
+  if (ln.tcp) div.dataset.tcp = ln.tcp;         // (RossDraft 1.12.0) its end or settings changed (tracked)
+  if (ln.toc) {
+    // (RossDraft 1.14.0) a line of a contents list: shown as it is (its words, dots, its page), not typed in; read
+    // back as it was given
+    div.dataset.toc = ln.toc;
+    div.contentEditable = "false";
+    div.dataset.tocln = JSON.stringify({ ...ln, runs: (ln.runs || []).map((r) => ({ ...r, f: [...(r.f || [])] })) });
+  }
   for (const r of ln.runs) {
     if (r.img) { div.appendChild(pictureElement(r.img)); continue; }
     if (!r.t) continue;
@@ -65,11 +211,34 @@ export function lineElement(ln) {
       e.appendChild(node);
       node = e;
     };
+    if (r.f.has("sup")) wrap("sup");
+    if (r.f.has("sub")) wrap("sub");
     if (r.f.has("i")) wrap("i");
     if (r.f.has("b")) wrap("b");
     if (r.f.has("s")) wrap("strike");
-    if (r.f.has("h")) wrap("span", "background-color: " + HL + ";");
+    if (r.f.has("h")) {
+      const hc = [...r.f].find((k) => k.startsWith("hc:"));
+      wrap("span", "background-color: " + (hc ? HLS[hc.slice(3)] || HL : HL) + ";");
+      if (hc) node.dataset.hc = hc.slice(3);
+    }
     if (r.f.has("u")) wrap("u");
+    lookWrap(r.f, (tag, style, data) => { wrap(tag, style); Object.assign(node.dataset, data); });
+    // (RossDraft 1.12.0) a tracked change: added words underlined, taken-out ones struck through (and not typed
+    // into: a box of their own), a formatting change marked
+    for (const k of r.f) {
+      if (k.startsWith("tf:")) { wrap("span"); node.className = "tcf"; node.dataset.tf = k.slice(3); }
+    }
+    // (RossDraft 1.13.0) a field (page number, date…): its result, in a box of its own
+    for (const k of r.f) {
+      if (k.startsWith("fld:")) {
+        wrap("span"); node.className = "fld"; node.dataset.fld = k.slice(4); node.contentEditable = "false";
+        try { node.title = "Field: " + decodeURIComponent(k.slice(4)); } catch (e) { /* as it is */ }
+      }
+    }
+    for (const k of r.f) {
+      if (k.startsWith("ti:")) { wrap("ins"); node.className = "tc"; node.dataset.tc = k.slice(3); }
+      else if (k.startsWith("td:")) { wrap("del"); node.className = "tc"; node.dataset.tc = k.slice(3); node.contentEditable = "false"; }
+    }
     if (r.href) {
       const a = document.createElement("a");
       a.href = r.href;
@@ -79,6 +248,21 @@ export function lineElement(ln) {
     div.appendChild(node);
   }
   if (!div.firstChild) div.appendChild(document.createElement("br"));
+  if (ln.toc) {
+    // (1.14.0) the contents line's last tab: dots to its page number
+    const tw = document.createTreeWalker(div, NodeFilter.SHOW_TEXT);
+    let last = null;
+    for (let t = tw.nextNode(); t; t = tw.nextNode()) if (t.data.includes("\t")) last = t;
+    if (last) {
+      const k = last.data.lastIndexOf("\t");
+      const after = last.splitText(k);
+      after.deleteData(0, 1);
+      const dots = document.createElement("span");
+      dots.className = "tocdots";
+      last.parentNode.insertBefore(dots, after);
+      for (const t of [...div.querySelectorAll("*")].flatMap((e) => [...e.childNodes]).concat([...div.childNodes])) if (t.nodeType === 3 && t.data.includes("\t")) t.data = t.data.replace(/\t/g, " ");
+    }
+  }
   return div;
 }
 
@@ -102,17 +286,70 @@ function hasBackground(el) {
   return !!bg && bg !== "transparent" && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(bg) && bg !== "initial" && bg !== "inherit";
 }
 
-function flagsOf(node, line, heading) {
+// (1.9.0) an element's colour, font, size, highlight colour (ours: data-rd / data-hc; else its style or <font>)
+const has = (f, p) => [...f].some((k) => k.startsWith(p));
+export function hexOf(c) {
+  if (!c) return null;
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c.trim());
+  if (m) return (m[1].length === 3 ? [...m[1]].map((x) => x + x).join("") : m[1]).toUpperCase();
+  const r = /rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+([\d.]+))?/.exec(c);
+  if (r && (r[4] == null || +r[4] > 0)) return [r[1], r[2], r[3]].map((x) => (+x).toString(16).padStart(2, "0")).join("").toUpperCase();
+  return null;
+}
+function nearestHl(c) {
+  const h = hexOf(c);
+  if (!h) return null;
+  const rgb = (x) => [0, 2, 4].map((k) => parseInt(x.slice(k, k + 2), 16));
+  const a = rgb(h);
+  let best = null, bd = 1e9;
+  for (const [name, v] of Object.entries(HLS)) {
+    const b = rgb(v.slice(1));
+    const d = a.reduce((s, x, k) => s + (x - b[k]) ** 2, 0);
+    if (d < bd) { bd = d; best = name; }
+  }
+  return best;
+}
+function lookOf(e, f) {
+  const rd = e.dataset && e.dataset.rd;
+  if (rd) {
+    const p = rd.slice(0, rd.indexOf(":") + 1);
+    if (p && !has(f, p)) f.add(rd);
+    return;
+  }
+  if (e.dataset && e.dataset.hc && !has(f, "hc:")) { if (e.dataset.hc !== "yellow") f.add("hc:" + e.dataset.hc); return; }
+  const st = e.style;
+  if (e.tagName === "FONT") {
+    const col = hexOf(e.getAttribute("color"));
+    if (col && !has(f, "c:")) f.add("c:" + col);
+    const face = e.getAttribute("face");
+    if (face && !has(f, "font:")) f.add("font:" + face.split(",")[0].replace(/["']/g, "").trim());
+  }
+  if (st) {
+    const col = st.color && hexOf(st.color);
+    if (col && !has(f, "c:")) f.add("c:" + col);
+    if (st.backgroundColor && hasBackground(e) && !has(f, "hc:")) {
+      const n = nearestHl(st.backgroundColor);
+      if (n && n !== "yellow") f.add("hc:" + n);
+    }
+  }
+}
+export function flagsOf(node, line, heading) {
   const f = new Set();
   let href = null;
   for (let e = node.parentNode; e && e !== line; e = e.parentNode) {
     const t = e.tagName;
+    // (RossDraft 1.12.0) a tracked change's mark (not underlining or striking through)
+    if ((t === "INS" || t === "DEL") && e.dataset && e.dataset.tc != null) { if (!has(f, "ti:") && !has(f, "td:")) f.add((t === "INS" ? "ti:" : "td:") + e.dataset.tc); continue; }
+    if (t === "SPAN" && e.dataset && e.dataset.tf != null) { if (!has(f, "tf:")) f.add("tf:" + e.dataset.tf); continue; }
+    if (t === "SPAN" && e.dataset && e.dataset.fld != null) { if (!has(f, "fld:")) f.add("fld:" + e.dataset.fld); continue; }
     if (t === "B" || t === "STRONG") f.add("b");
     else if (t === "I" || t === "EM") f.add("i");
     else if (t === "U" || t === "INS") f.add("u");
     else if (t === "S" || t === "STRIKE" || t === "DEL") f.add("s");
     else if (t === "MARK") f.add("h");
     else if (t === "A" && e.getAttribute("href") && href == null) href = e.getAttribute("href");
+    else if ((t === "SUP" || t === "SUB") && !(e.classList && e.classList.contains("fnref"))) { if (!f.has("sup") && !f.has("sub")) f.add(t.toLowerCase()); }
+    lookOf(e, f);
     const st = e.style;
     if (st) {
       if (st.fontWeight === "bold" || +st.fontWeight >= 600) f.add("b");
@@ -124,15 +361,25 @@ function flagsOf(node, line, heading) {
     }
   }
   if (heading) f.delete("b");
+  if (!f.has("h")) for (const k of [...f]) if (k.startsWith("hc:")) f.delete(k);
   return { f, href };
 }
 
 export function readLine(div) {
+  if (div.dataset.kind === "table") return readTable(div);
   const kind = div.dataset.kind || null;
   const ln = { kind, mark: div.dataset.mark || null, runs: [] };
+  if (div.dataset.restart && kind === "ol") ln.restart = true;
   if (div.dataset.raw != null) ln.raw = div.dataset.raw;
   if (div.dataset.code) ln.code = true;
   if (div.dataset.align && !ln.code && md.ALIGNS.includes(div.dataset.align)) ln.align = div.dataset.align;
+  if (div.dataset.ls && !ln.code) ln.ls = div.dataset.ls;
+  if (div.dataset.newpage) ln.newpage = true;
+  if (div.dataset.pagebreak) ln.brk = true;
+  if (div.dataset.tcp) ln.tcp = div.dataset.tcp;
+  if (div.dataset.tocln) {
+    try { const o = JSON.parse(div.dataset.tocln); return { ...o, runs: (o.runs || []).map((r) => ({ ...r, f: new Set(r.f || []) })) }; } catch (e) { /* as read */ }
+  }
   const heading = !!kind && kind[0] === "h";
   const walk = (n) => {
     for (const c of n.childNodes) {
@@ -235,6 +482,7 @@ function textLen(n) {
   let k = 0;
   const walk = (x) => {
     for (const c of x.childNodes) {
+      if (isCellStart(c)) k += 1;
       if (c.nodeType === 3) k += c.data.length;
       else if (c.tagName === "IMG") k += 1;
       else if (c.tagName === "SUP" && c.classList && c.classList.contains("fnref")) k += c.dataset.m.length;
@@ -249,6 +497,7 @@ export function lineText(line) {
   let s = "";
   const walk = (x) => {
     for (const c of x.childNodes) {
+      if (isCellStart(c)) s += " ";      // (a table's cells and paragraphs: a space between)
       if (c.nodeType === 3) s += c.data;
       else if (c.tagName === "IMG") s += md.OBJ;
       else if (c.tagName === "SUP" && c.classList.contains("fnref")) s += c.dataset.m;
@@ -265,6 +514,7 @@ export function pointAt(line, pos) {
   let last = null;
   const walk = (x) => {
     for (const c of x.childNodes) {
+      if (isCellStart(c)) k += 1;
       if (c.nodeType === 3) {
         if (k + c.data.length >= pos) return [c, pos - k];
         k += c.data.length;
@@ -342,12 +592,14 @@ export function relayout(page) {
   for (const div of lines) {
     if (div.classList.contains("jdiv")) { st = new md.ListState(); titled = false; continue; }   // the next note
     const ln = { kind: div.dataset.kind || null, mark: div.dataset.mark || null,
-      raw: div.dataset.raw != null ? div.dataset.raw : null, code: !!div.dataset.code };
+      raw: div.dataset.raw != null ? div.dataset.raw : null, code: !!div.dataset.code, restart: !!div.dataset.restart };
     const { depth, number } = st.step(ln);
     if (depth) div.dataset.depth = depth; else delete div.dataset.depth;
     if (number != null && ln.kind === "ol") {
-      let label = number + ".";
-      if (ln.mark && ln.mark.startsWith("ol:")) label = number + ln.mark.split("\u0000")[1].trim();
+      // (RossDraft 1.7.0) 1. / a. / i. by level, as in Word and Ross Writer
+      const shown = md.numberLabel(number, depth);
+      let label = shown + ".";
+      if (ln.mark && ln.mark.startsWith("ol:")) label = shown + ln.mark.split("\u0000")[1].trim();
       div.dataset.n = label;
     } else delete div.dataset.n;
     const has = !titled && lineText(div).replace(md.OBJ, "").trim();
@@ -358,9 +610,32 @@ export function relayout(page) {
 }
 
 // ------------------------------------------------------------------ text pasted or dropped in
+// Keep Source Formatting: a pasted element's colour, font, size and highlight colour as the words' own
+// (black, and the usual web fonts, are left as the document's)
+const GENERIC_FONTS = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|inherit|initial|-apple-system|blinkmacsystemfont|segoe ui|roboto|helvetica neue|arial|times new roman|calibri)$/i;
+function keepLook(c, st, f) {
+  const drop = (p) => { for (const k of [...f]) if (k.startsWith(p)) f.delete(k); };
+  const col = (/(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(st) || [])[1] || (c.tagName === "FONT" && c.getAttribute("color"));
+  const hx = col && hexOf(col.trim());
+  if (hx) { drop("c:"); if (hx !== "000000") f.add("c:" + hx); }
+  const fam = (/font-family\s*:\s*([^;]+)/i.exec(st) || [])[1] || (c.tagName === "FONT" && c.getAttribute("face"));
+  if (fam) {
+    const name = fam.split(",")[0].replace(/["']/g, "").replace(/&quot;/g, "").trim();
+    if (name && !GENERIC_FONTS.test(name)) { drop("font:"); f.add("font:" + name.slice(0, 60)); }
+  }
+  const fs = /font-size\s*:\s*([\d.]+)\s*(pt|px)/i.exec(st);
+  if (fs) {
+    const pt = fs[2].toLowerCase() === "px" ? +fs[1] * 0.75 : +fs[1];
+    if (pt >= 4 && pt <= 200) { drop("sz:"); f.add("sz:" + Math.round(pt * 2)); }
+  }
+  const bg = (/background(?:-color)?\s*:\s*([^;]+)/i.exec(st) || [])[1];
+  if (bg && f.has("h")) { const n = nearestHl(bg.trim()); if (n && n !== "yellow") { drop("hc:"); f.add("hc:" + n); } }
+}
+
 // HTML from another program or a web page: lines, keeping bold, italic,
 // underline, strikethrough, highlight, links, headings, lists and quotes
-export function linesFromHtml(html) {
+// (RossDraft 1.11.0) keep: Paste Special ▸ Keep Source Formatting: its colours, fonts and sizes too
+export function linesFromHtml(html, keep) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const out = [];
   let cur = null;
@@ -388,7 +663,11 @@ export function linesFromHtml(html) {
       if (t === "U") f2.add("u");
       if (t === "S" || t === "STRIKE" || t === "DEL") f2.add("s");
       if (t === "MARK") f2.add("h");
+      if ((t === "SUP" || t === "SUB") && !f2.has("sup") && !f2.has("sub")) f2.add(t.toLowerCase());
       const st = c.getAttribute("style") || "";
+      if (/vertical-align\s*:\s*super/i.test(st) && !f2.has("sub")) f2.add("sup");
+      if (/vertical-align\s*:\s*sub/i.test(st) && !f2.has("sup")) f2.add("sub");
+      if (keep) keepLook(c, st, f2);
       if (/font-weight\s*:\s*(bold|[6-9]00)/i.test(st)) f2.add("b");
       if (/font-style\s*:\s*italic/i.test(st)) f2.add("i");
       if (/text-decoration[^;]*underline/i.test(st)) f2.add("u");
