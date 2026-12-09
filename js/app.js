@@ -5661,7 +5661,8 @@ function menuItemsAll(name) {
         { label: "Subscript", fn: () => supSub("sub"), keys: "Ctrl+," },
         { label: "Line Spacing", sub: L.spacing },
         { label: "Start on New Page", on: !!(caretLine() && caretLine().dataset.newpage), fn: startNewPage },
-      ]; })() : [{ label: "Fonts…", fn: fontsDialog, keys: "Ctrl+D" }]),
+      ]; })() : [{ label: "Fonts…", fn: fontsDialog, keys: "Ctrl+D" },
+        { label: "Highlight Colour", sub: lookItems().hl }]),            // (1.27.2) in Ross Note V9 too
       "-",
       { label: "Bold", fn: COMMANDS.bold, keys: "Ctrl+B" },
       { label: "Italic", fn: COMMANDS.italic, keys: "Ctrl+I" },
