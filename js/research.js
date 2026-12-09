@@ -636,8 +636,12 @@ export async function showPdf(box, file, actions = {}) {
   // (PDF.js told not to draw them: noView), so they can be changed, removed and added to; Save writes them all back.
   const COLOURS = { yellow: [255, 235, 59], green: [118, 255, 122], blue: [100, 181, 246], pink: [255, 128, 171] };
   const KINDS = { Highlight: "Highlight", Underline: "Underline", StrikeOut: "StrikeOut", Squiggly: "Squiggly", Text: "Text" };
-  let hlColour = "yellow";
-  hlSw.style.background = `rgb(${COLOURS.yellow})`;
+  // (1.27.2) the colour you last chose, kept (actions.hlColour / actions.onHlColour: the app's own names)
+  const FROM_APP = { yellow: "yellow", green: "green", cyan: "blue", magenta: "pink" };
+  const TO_APP = { yellow: "yellow", green: "green", blue: "cyan", pink: "magenta" };
+  let hlColour = FROM_APP[actions.hlColour] || "yellow";
+  hlSw.style.background = `rgb(${COLOURS[hlColour]})`;
+  const chooseColour = (name) => { hlColour = name; hlSw.style.background = `rgb(${COLOURS[name]})`; if (actions.onHlColour) actions.onHlColour(TO_APP[name] || "yellow"); };
   const marks = [];                    // { key, page, kind, colour [r,g,b], quads [[8 numbers]…], rect, text, contents, author, date, ref, changed, deleted }
   const marksRead = new Map();         // page -> promise
   let dirty = false, keyNo = 0;
@@ -944,7 +948,7 @@ export async function showPdf(box, file, actions = {}) {
       b.type = "button";
       b.innerHTML = `<span class="pdfsw" style="background:rgb(${COLOURS[name]})"></span> ${name[0].toUpperCase() + name.slice(1)}`;
       b.onmousedown = (ev) => ev.preventDefault();
-      b.onclick = () => { closeMenu(); hlColour = name; hlSw.style.background = `rgb(${COLOURS[name]})`; if (selectionOnPages() || lastSel) highlightSelection(name); };
+      b.onclick = () => { closeMenu(); chooseColour(name); if (selectionOnPages() || lastSel) highlightSelection(name); };
       menu.appendChild(b);
     }
     document.body.appendChild(menu);
@@ -1132,7 +1136,7 @@ export async function showPdf(box, file, actions = {}) {
   let presenting = null;
   const presentNow = async (start) => {
     if (presenting) return presenting;
-    const { present } = await import("./present.js?v=1.10.0");
+    const { present } = await import("./present.js?v=1.10.1");
     presenting = await present(doc, start || pageNow(), { onEnd: null });
     box.classList.add("presenting");
     presenting.finished.then((last) => { presenting = null; box.classList.remove("presenting"); goTo(last); });
@@ -1191,7 +1195,7 @@ export async function showPdf(box, file, actions = {}) {
         b.title = "Highlight in " + name;
         b.style.background = `rgb(${COLOURS[name]})`;
         b.onmousedown = (ev) => ev.preventDefault();
-        b.onclick = () => { closeMenu(); hlColour = name; hlSw.style.background = `rgb(${COLOURS[name]})`; highlightSelection(name); };
+        b.onclick = () => { closeMenu(); chooseColour(name); highlightSelection(name); };
         row.appendChild(b);
       }
       item("Highlight", () => highlightSelection(hlColour));
