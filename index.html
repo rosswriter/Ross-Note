@@ -9,11 +9,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/app.css?v=1.10.1">
-<link rel="modulepreload" href="js/app.js?v=1.10.1">
-<link rel="modulepreload" href="js/md.js?v=1.10.1">
-<link rel="modulepreload" href="js/editor.js?v=1.10.1">
-<link rel="modulepreload" href="js/store.js?v=1.10.1">
+<link rel="stylesheet" href="css/app.css?v=1.10.2">
+<link rel="modulepreload" href="js/app.js?v=1.10.2">
+<link rel="modulepreload" href="js/md.js?v=1.10.2">
+<link rel="modulepreload" href="js/editor.js?v=1.10.2">
+<link rel="modulepreload" href="js/store.js?v=1.10.2">
 <style>
 /* shown before anything else has loaded */
 #busy.boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #FBF8F1; color: #24211C;
@@ -42,7 +42,7 @@
       <button data-menu="help"><u>H</u>elp</button>
     </nav>
     <div id="crumb" aria-label="Where you are"></div>
-    <button id="b-cmd" title="Find a note or a command (Ctrl+K)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="lab">Find or do anything</span><kbd>Ctrl K</kbd></button>
+    <button id="b-cmd" title="Find a note or a command (Ctrl+F1)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="lab">Find or do anything</span><kbd>Ctrl F1</kbd></button>
     <button id="b-dark" class="tbtn" title="Light or dark (Ctrl+Shift+D)" aria-label="Light or dark"><svg class="moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg><svg class="sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg></button>
   </header>
   <header id="toolbar" role="toolbar" aria-label="Formatting" hidden>
@@ -98,7 +98,7 @@
     <button type="button" class="rb" data-rw="dark" title="Light or dark (Ctrl+Shift+D)" aria-label="Light or dark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/></svg></button>
     <span class="rgap"></span>
     <span id="rw-mode" role="group" aria-label="Writing or Page"><button type="button" data-mode="writing" title="Writing: the words fill the width">Writing</button><button type="button" data-mode="page" title="Page: the page's own width, where pages end (Ctrl+Shift+L)">Page</button></span>
-    <button type="button" id="rw-cmd" title="Find a scene or a command (Ctrl+K)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="lab">Find or do anything</span><kbd>Ctrl K</kbd></button>
+    <button type="button" id="rw-cmd" title="Find a scene or a command (Ctrl+F1)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="lab">Find or do anything</span><kbd>Ctrl F1</kbd></button>
   </header>
   <header id="rwfmt" role="toolbar" aria-label="Formatting" hidden>
     <select id="rwf-style" title="The paragraph's style" aria-label="Style"><option value="normal">Normal</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option><option value="quote">Quote</option><option value="ul">Bullet List</option><option value="ol">Numbered List</option></select>
@@ -220,6 +220,6 @@
 <input id="file-pdf" type="file" accept=".pdf,application/pdf,.pptx,.ppsx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>
 <input id="file-docx" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
 <div id="printdoc" class="page"></div>
-<script type="module" src="js/app.js?v=1.10.1"></script>
+<script type="module" src="js/app.js?v=1.10.2"></script>
 </body>
 </html>

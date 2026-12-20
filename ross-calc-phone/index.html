@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, interactive-widget=resizes-content">
+<title>Ross Calc Phone</title>
+<meta name="description" content="Ross Calc for the phone: a calculator keypad over a tiny spreadsheet.">
+<meta name="theme-color" content="#26272B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/rcphone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<!-- Ross Calc's own look, then the phone layout over it -->
+<link rel="stylesheet" href="../ross-calc/calc.css?v=1.10.0">
+<link rel="stylesheet" href="phone.css?v=1.4.0">
+</head>
+<body class="phone">
+<div id="app" class="app">
+  <!-- the name, at the top like a brand -->
+  <div id="brand"><img src="icons/rcphone.svg" alt="" width="20" height="20"><span>Ross <b>Calc</b></span></div>
+  <!-- the formula bar: where you are, what's in the cell, search, menu.
+       Ross Calc's other bar buttons are kept (it looks for them) but not shown; their jobs are on the keys and in ⋮ -->
+  <div id="bar">
+    <div class="namebox"><input id="namebox" aria-label="Where you are" spellcheck="false" autocomplete="off" inputmode="none"
+      title="Where you are"><span class="chev">&#x2304;</span></div>
+    <span class="sep"></span>
+    <button id="b-fx" class="tool" hidden>&#x1D453;x</button>
+    <button id="b-pct" class="tool" hidden>%</button>
+    <button id="b-sum" class="tool" hidden>&Sigma;</button>
+    <button id="b-eq" class="tool" hidden>=</button>
+    <span class="bar-gap"></span>
+    <span class="rowbreak"></span>
+    <button id="b-bold" class="tool bold" hidden>B</button>
+    <button id="b-shade" class="tool" hidden>&#x25A7;</button>
+    <input id="formula" aria-label="What is in the cell" spellcheck="false" autocomplete="off" autocapitalize="off" inputmode="none">
+    <button id="b-float" class="tool" hidden>&#x29C9;</button>
+    <button id="p-find" class="pfind" title="Search the cells (and filter by name)" aria-label="Search">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.6 12.6L17 17"/></svg></button>
+    <button id="b-more" class="tool" title="More: lists, files, bold, shade, undo, print">&#x22EE;</button>
+  </div>
+  <div id="findbar" hidden>
+    <input id="findtext" type="search" placeholder="Find" aria-label="Find" spellcheck="false" autocomplete="off" enterkeyhint="search">
+    <span id="findcount"></span>
+    <select id="filtersel" title="Show only one name's rows" aria-label="Filter"><option value="">All rows</option></select>
+    <button id="find-prev" class="tool" title="Previous">&#x2191;</button>
+    <button id="find-next" class="tool" title="Next">&#x2193;</button>
+    <button id="find-close" class="tool" title="Close">&#x2715;</button>
+  </div>
+  <div id="gridwrap" tabindex="0" aria-label="Cells">
+    <table id="grid"><colgroup></colgroup><thead></thead><tbody></tbody></table>
+    <input id="celledit" spellcheck="false" autocomplete="off" autocapitalize="off" inputmode="none" hidden>
+    <div id="suggest" role="listbox" hidden></div>
+  </div>
+  <!-- 1.3.0: chosen cells: Cut, Copy, Paste, Move (press and hold a cell to start choosing) -->
+  <div id="selbar" hidden>
+    <span class="n" id="sel-n"></span>
+    <button data-a="cut">Cut</button><button data-a="copy">Copy</button><button data-a="paste">Paste</button>
+    <button data-a="move" class="go">Move</button><button data-a="close" class="x" aria-label="Close">&#x2715;</button>
+  </div>
+  <!-- drag this line up for bigger keys, down for more rows -->
+  <div id="split" role="separator" aria-orientation="horizontal" title="Drag up or down; all the way down hides the keys"><i></i>
+    <button id="p-hide" class="chev" aria-expanded="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg><span>Hide keys</span></button></div>
+  <!-- the keys. Ross Calc puts its signs in through the .op buttons in #opbar; the rest are worked by phone.js -->
+  <div id="opbar" aria-label="Keys">
+    <div class="ops">
+      <button class="op" data-op="+" aria-label="Plus">+</button>
+      <button class="op" data-op="-" aria-label="Minus">&minus;</button>
+      <button class="op" data-op="×" aria-label="Times">&times;</button>
+      <button class="op" data-op="÷" aria-label="Divided by">&divide;</button>
+      <button class="pk fn" data-k="eq" aria-label="Equals sign: start or write a formula">=</button>
+      <button class="pk fn" data-k="sum" aria-label="Add up">&Sigma;</button>
+      <button class="pk fn" data-t="(" aria-label="Open bracket">(</button>
+      <button class="pk fn" data-t=")" aria-label="Close bracket">)</button>
+      <button class="pk fn" data-k="pct" aria-label="Show as a percentage">%</button>
+      <button class="pk eq" data-k="enter" aria-label="Enter: finish the cell and go down">&#x21B5;</button>
+    </div>
+    <div class="pad">
+      <button class="pk" data-t="1">1</button><button class="pk" data-t="2">2</button><button class="pk" data-t="3">3</button>
+      <button class="pk" data-t="4">4</button><button class="pk" data-t="5">5</button><button class="pk" data-t="6">6</button>
+      <button class="pk" data-t="7">7</button><button class="pk" data-t="8">8</button><button class="pk" data-t="9">9</button>
+      <button class="pk dim" data-t="." aria-label="Decimal point">.</button>
+      <button class="pk" data-t="0">0</button>
+      <button class="pk dim" data-k="back" aria-label="Delete the last character">&#x232B;</button>
+    </div>
+  </div>
+  <!-- the status bar: the list (tap: Lists), what's chosen adds up to, and ABC for the phone's own keyboard -->
+  <div id="sbar">
+    <button id="b-list" class="listchip" title="Lists: open, new, save, rename, delete"><span>My List</span> &#x25BE;</button>
+    <div id="status"></div>
+    <button id="p-abc" class="abc" title="The phone's keyboard, for words (column A has it anyway)">ABC</button>
+  </div>
+  <dialog id="dialog"></dialog>
+</div>
+<div id="floating"><div>Ross Calc is floating in its own window.</div><button id="b-back">Bring It Back</button></div>
+<script type="module" src="phone.js?v=1.4.0"></script>
+</body>
+</html>
